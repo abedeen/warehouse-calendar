@@ -3,11 +3,15 @@ import { ACTIVITY_TYPES, DEFAULT_SELECTED_TYPES } from './data/activityTypes.js'
 import { formatDateISO, parseISODate, addDays, getPeriodDateRange, TODAY } from './data/dates.js';
 import { selectPeriodActivities } from './data/selectors.js';
 import { createFileStore } from './storage/fileStore.js';
+import { GoogleDriveClient } from './storage/googleDrive.js';
 import { renderCalendar } from './calendar/render.js';
 import { renderFilters, renderShell } from './ui/shell.js';
+import { readGoogleDriveConfig, renderGoogleDriveControls } from './ui/googleDrive.js';
 
 const app = document.querySelector('#app');
 const store = createFileStore();
+const googleDrive = new GoogleDriveClient();
+const driveConfig = readGoogleDriveConfig();
 store.initialize();
 renderShell(app);
 const $ = selector => document.querySelector(selector);
@@ -19,7 +23,7 @@ function toast(message) {
   el.textContent = message;
   el.classList.remove('translate-y-20', 'opacity-0');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.add('translate-y-20', 'opacity-0'), 2600);
+  toastTimer = setTimeout(() => el.classList.add('translate-y-20', 'opacity-0'), 3000);
 }
 function visibleActivities() { return selectPeriodActivities(store.listActivities(), state); }
 function render() {
@@ -27,8 +31,7 @@ function render() {
   const current = state.currentDate;
   $('#date-label').textContent = state.view === 'month'
     ? current.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
-    : state.view === 'week'
-      ? `${range.start} – ${range.end}`
+    : state.view === 'week' ? `${range.start} – ${range.end}`
       : current.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
   document.querySelectorAll('[data-view]').forEach(button => {
     button.className = `view-button rounded-lg px-3 py-1.5 text-xs font-semibold capitalize ${button.dataset.view === state.view ? 'bg-blue-600 text-white' : 'text-slate-300 hover:bg-slate-700'}`;
@@ -49,6 +52,27 @@ function render() {
   renderCalendar(calendar, activities, state, { open: openDetail, openDay: iso => { state.currentDate = parseISODate(iso); state.view = 'day'; render(); } });
   window.lucide?.createIcons();
 }
+
+const driveControls = renderGoogleDriveControls(app, {
+  toast,
+  isSignedIn: () => googleDrive.isSignedIn,
+  signIn: async config => {
+    await googleDrive.signIn(config.clientId);
+    driveControls.setStatus('Authenticated · Pulling Drive files…', true);
+    await syncDrive(config);
+  },
+  sync: syncDrive,
+  signOut: () => googleDrive.signOut(),
+}, driveConfig);
+
+async function syncDrive(config = driveControls.readConfig()) {
+  if (!googleDrive.isSignedIn) throw new Error('Sign in with Google before pulling Drive data.');
+  const entries = await googleDrive.listActivities(config.folderId);
+  store.replaceAll(entries);
+  render();
+  return entries.length;
+}
+
 function openDetail(fileName) {
   const raw = store.readFile(fileName);
   if (!raw) return;
@@ -64,10 +88,11 @@ function closeDetail() {
   state.selectedActivityId = null;
 }
 function download(fileName, raw) {
+  if (!raw) return;
   const url = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
   const anchor = Object.assign(document.createElement('a'), { href: url, download: fileName });
   anchor.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 function escapeHtml(value = '') { return String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char])); }
 
@@ -79,31 +104,50 @@ $('#reset').addEventListener('click', () => { state.selectedTypes = new Set(DEFA
 const modal = $('#activity-modal');
 $('#create').addEventListener('click', () => { const form = $('#activity-form'); form.elements.date.value = formatDateISO(state.currentDate); modal.classList.remove('hidden'); modal.classList.add('flex'); form.elements.title.focus(); });
 modal.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => { modal.classList.add('hidden'); modal.classList.remove('flex'); }));
-$('#activity-form').addEventListener('submit', event => {
+$('#activity-form').addEventListener('submit', async event => {
   event.preventDefault();
-  const form = new FormData(event.currentTarget);
+  const formEl = event.currentTarget;
+  const form = new FormData(formEl);
   const activity = Object.fromEntries(form.entries());
   activity.id = String(Date.now());
   activity.pallets = Number(activity.pallets) || 0;
+  activity.stoneCount = String(activity.pallets);
   activity.invoice = false;
   activity.message = `${activity.type.toUpperCase()}\n${activity.title}`;
-  const created = store.writeActivity(activity);
-  state.selectedTypes.add(created.type);
-  state.currentDate = parseISODate(created.date);
-  state.view = 'day';
-  event.currentTarget.reset();
-  modal.classList.add('hidden'); modal.classList.remove('flex');
-  render(); toast(`Added ${created.fileName}`);
+  try {
+    const created = store.writeActivity(activity);
+    if (googleDrive.isSignedIn) {
+      const config = driveControls.readConfig();
+      await googleDrive.uploadActivity(config.folderId, created.fileName, JSON.parse(store.readFile(created.fileName)));
+    }
+    state.selectedTypes.add(created.type);
+    state.currentDate = parseISODate(created.date);
+    state.view = 'day';
+    formEl.reset();
+    modal.classList.add('hidden'); modal.classList.remove('flex');
+    render();
+    toast(googleDrive.isSignedIn ? `Added ${created.fileName} to Google Drive` : `Added ${created.fileName} to this browser`);
+  } catch (error) { toast(error.message); }
 });
 $('#detail-close').addEventListener('click', closeDetail);
 $('#detail-backdrop').addEventListener('click', closeDetail);
-$('#delete').addEventListener('click', () => {
+$('#delete').addEventListener('click', async () => {
   if (!state.selectedActivityId) return;
   const fileName = state.selectedActivityId;
-  store.deleteActivity(fileName); closeDetail(); render(); toast(`Deleted ${fileName}`);
+  try {
+    if (googleDrive.isSignedIn) await googleDrive.deleteActivity(fileName);
+    store.deleteActivity(fileName);
+    closeDetail(); render(); toast(`Deleted ${fileName}${googleDrive.isSignedIn ? ' from Drive' : ''}`);
+  } catch (error) { toast(error.message); }
 });
 $('#detail-download').addEventListener('click', () => {
   if (!state.selectedActivityId) return;
   download(state.selectedActivityId, store.readFile(state.selectedActivityId));
 });
+
 render();
+const params = new URLSearchParams(window.location.search);
+if (params.has('provider') && params.get('provider') === 'gdrive') {
+  driveControls.open();
+  toast('Configure Google OAuth and sign in to pull Drive activities');
+}

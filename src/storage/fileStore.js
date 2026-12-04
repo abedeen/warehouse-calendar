@@ -38,10 +38,15 @@ export function createFileStore(storage = globalThis.localStorage) {
     persist();
     return normalizeActivity(raw, fileName);
   }
+  function replaceAll(entries) {
+    records = new Map(entries);
+    persist();
+    return records.size;
+  }
   function deleteActivity(fileName) {
     const deleted = records.delete(fileName);
     if (deleted) persist();
     return deleted;
   }
-  return { initialize, listActivities, readFile, writeActivity, deleteActivity };
+  return { initialize, listActivities, readFile, writeActivity, replaceAll, deleteActivity };
 }
