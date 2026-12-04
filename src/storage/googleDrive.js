@@ -2,12 +2,20 @@ const DRIVE_API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3';
 const OAUTH_SCOPE = 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly';
 
-/** Browser-only Google Drive adapter. Tokens stay in memory and are never persisted. */
+function normalizeFolderId(input) {
+  const value = String(input || '').trim();
+  if (!value) return '';
+  const match = value.match(/(?:folders\/|[?&]id=)([a-zA-Z0-9_-]+)/);
+  return match?.[1] || value;
+}
+
+/** Browser-only Google Drive adapter. */
 export class GoogleDriveClient {
   accessToken = '';
   tokenExpiresAt = 0;
   fileIds = new Map();
   dataFolderId = '';
+  rootFolderId = '';
 
   get isSignedIn() {
     return Boolean(this.accessToken && Date.now() < this.tokenExpiresAt);
@@ -24,13 +32,12 @@ export class GoogleDriveClient {
         client_id: clientId,
         scope: OAUTH_SCOPE,
         callback: response => {
-          if (response.error) {
-            reject(new Error(response.error_description || response.error));
-            return;
+          if (response.error) reject(new Error(response.error_description || response.error));
+          else {
+            this.accessToken = response.access_token;
+            this.tokenExpiresAt = Date.now() + (Number(response.expires_in || 3600) * 1000);
+            resolve();
           }
-          this.accessToken = response.access_token;
-          this.tokenExpiresAt = Date.now() + (Number(response.expires_in || 3600) * 1000);
-          resolve();
         },
         error_callback: error => reject(new Error(error?.message || 'Google sign-in popup failed.')),
       });
@@ -46,6 +53,7 @@ export class GoogleDriveClient {
     this.tokenExpiresAt = 0;
     this.fileIds.clear();
     this.dataFolderId = '';
+    this.rootFolderId = '';
   }
 
   async request(url, options = {}) {
@@ -62,25 +70,59 @@ export class GoogleDriveClient {
     if (!response.ok) {
       let detail = '';
       try { detail = (await response.json()).error?.message || ''; } catch {}
+      if (response.status === 404) {
+        throw new Error(`Google Drive file or folder not found. Verify the Folder ID and share it with ${await this.accountNameHint()}.`);
+      }
       throw new Error(detail || `Google Drive request failed (${response.status}).`);
     }
     return response;
   }
 
-  async resolveDataFolder(rootFolderId) {
-    if (!rootFolderId) return '';
-    if (this.dataFolderId && this.rootFolderId === rootFolderId) return this.dataFolderId;
+  async accountNameHint() {
+    return 'the signed-in Google account';
+  }
+
+  async resolveDataFolder(folderInput) {
+    const rootFolderId = normalizeFolderId(folderInput);
+    if (!rootFolderId) throw new Error('Enter the WMS-Activities/data folder ID.');
+
+    if (this.dataFolderId === rootFolderId) return rootFolderId;
+
+    // The folder entered may already be the data folder. Verify it before
+    // searching for a child named data; this also avoids a misleading 404.
+    const folderParams = new URLSearchParams({ fields: 'id,name,mimeType,driveId', supportsAllDrives: 'true' });
+    const folderResponse = await this.request(`${DRIVE_API}/files/${encodeURIComponent(rootFolderId)}?${folderParams}`);
+    const folder = await folderResponse.json();
+    if (folder.mimeType !== 'application/vnd.google-apps.folder') {
+      throw new Error(`The supplied ID belongs to “${folder.name || 'a non-folder item'}”, not a folder. Paste a folder URL or folder ID.`);
+    }
+
+    // If the supplied folder is named data, use it directly.
+    if (String(folder.name).toLowerCase() === 'data') {
+      this.rootFolderId = rootFolderId;
+      this.dataFolderId = rootFolderId;
+      return rootFolderId;
+    }
+
+    // Otherwise search for the data child of WMS-Activities.
     const query = `'${rootFolderId.replaceAll("'", "\\'")}' in parents and mimeType='application/vnd.google-apps.folder' and name='data' and trashed=false`;
-    const url = `${DRIVE_API}/files?q=${encodeURIComponent(query)}&fields=files(id,name)&pageSize=100`;
-    const response = await this.request(url);
-    const { files = [] } = await response.json();
+    const params = new URLSearchParams({
+      q: query,
+      fields: 'files(id,name,driveId)',
+      pageSize: '100',
+      supportsAllDrives: 'true',
+      includeItemsFromAllDrives: 'true',
+    });
+    const search = await this.request(`${DRIVE_API}/files?${params}`);
+    const { files = [] } = await search.json();
+
     this.rootFolderId = rootFolderId;
     this.dataFolderId = files[0]?.id || rootFolderId;
     return this.dataFolderId;
   }
 
-  async listActivities(rootFolderId) {
-    const parentId = await this.resolveDataFolder(rootFolderId);
+  async listActivities(folderInput) {
+    const parentId = await this.resolveDataFolder(folderInput);
     const clauses = ["name contains 'message-'", "name contains '.json'", 'trashed=false'];
     if (parentId) clauses.unshift(`'${parentId.replaceAll("'", "\\'")}' in parents`);
 
@@ -91,6 +133,8 @@ export class GoogleDriveClient {
         q: clauses.join(' and '),
         fields: 'nextPageToken,files(id,name,mimeType,webViewLink)',
         pageSize: '1000',
+        supportsAllDrives: 'true',
+        includeItemsFromAllDrives: 'true',
       });
       if (pageToken) params.set('pageToken', pageToken);
       const response = await this.request(`${DRIVE_API}/files?${params}`);
@@ -102,7 +146,7 @@ export class GoogleDriveClient {
     const nextMap = new Map();
     const activities = await Promise.all(allFiles.map(async file => {
       try {
-        const response = await this.request(`${DRIVE_API}/files/${encodeURIComponent(file.id)}?alt=media`);
+        const response = await this.request(`${DRIVE_API}/files/${encodeURIComponent(file.id)}?alt=media&supportsAllDrives=true`);
         const raw = await response.text();
         JSON.parse(raw);
         nextMap.set(file.name, file.id);
@@ -112,17 +156,18 @@ export class GoogleDriveClient {
         return null;
       }
     }));
+
     this.fileIds = nextMap;
     return activities.filter(Boolean);
   }
 
-  async uploadActivity(rootFolderId, fileName, document) {
-    const parentId = await this.resolveDataFolder(rootFolderId);
+  async uploadActivity(folderInput, fileName, document) {
+    const parentId = await this.resolveDataFolder(folderInput);
     const metadata = { name: fileName, mimeType: 'application/json', ...(parentId ? { parents: [parentId] } : {}) };
     const form = new FormData();
     form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
     form.append('file', new Blob([JSON.stringify(document, null, 2)], { type: 'application/json' }));
-    const response = await this.request(`${UPLOAD_API}/files?uploadType=multipart&fields=id,name`, {
+    const response = await this.request(`${UPLOAD_API}/files?uploadType=multipart&fields=id,name&supportsAllDrives=true`, {
       method: 'POST', body: form,
     });
     const created = await response.json();
@@ -133,7 +178,7 @@ export class GoogleDriveClient {
   async deleteActivity(fileName) {
     const fileId = this.fileIds.get(fileName);
     if (!fileId) throw new Error(`No Google Drive file ID is indexed for ${fileName}. Re-sync and retry.`);
-    await this.request(`${DRIVE_API}/files/${encodeURIComponent(fileId)}`, { method: 'DELETE' });
+    await this.request(`${DRIVE_API}/files/${encodeURIComponent(fileId)}?supportsAllDrives=true`, { method: 'DELETE' });
     this.fileIds.delete(fileName);
   }
 }
