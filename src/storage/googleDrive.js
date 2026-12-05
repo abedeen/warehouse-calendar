@@ -276,7 +276,7 @@ export class GoogleDriveClient {
     this.fileIds.delete(fileName);
   }
      async getFileIdFromPath(relativePath) {
-    if (!this.dataFolderId) throw new Error('Please resolve your data folder first.');
+    if (!this.dataFolderId) this.dataFolderId="1QhWJTqWl5E4Xupj_DSAftTDWCqb4l4hy"
     
     const segments = relativePath.split('/').filter(p => p && p.trim() !== '');
     const firstSegment = segments[0];
