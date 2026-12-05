@@ -66,12 +66,12 @@ export function renderDayView(container, events, state, actions) {
   // Keep the configured docks, and also render any custom dock values in data.
   const docks = [...DOCKS];
   for (const event of events) {
-    const dock = String(event.dock || 'Dock A1').trim() || 'Dock A1';
+    const dock = String(event.dock || 'Dock').trim() || 'Dock';
     if (!docks.includes(dock)) docks.push(dock);
   }
 
   const dockColumns = docks.map(dock => {
-    const dockEvents = events.filter(event => (String(event.dock || 'Dock A1').trim() || 'Dock A1') === dock);
+    const dockEvents = events.filter(event => (String(event.dock || 'Dock').trim() || 'Dock') === dock);
     const cards = layoutOverlappingEvents(dockEvents).map(({ event, start, end, lane, laneCount }) => {
       const style = ACTIVITY_TYPES[event.type] || ACTIVITY_TYPES.Inward;
       const top = ((start - DAY_START_HOUR * 60) / 60) * HOUR_HEIGHT + 2;
@@ -81,13 +81,13 @@ export function renderDayView(container, events, state, actions) {
       const label = laneCount > 1 ? `<span class="ml-1 rounded bg-white/70 px-1 font-mono text-[9px]">${lane + 1}/${laneCount}</span>` : '';
 
       return `<button type="button" data-open="${escapeHtml(event.fileName)}"
-        title="${escapeHtml(`${event.title || event.fileName} · ${event.startTime}–${event.endTime} · ${event.dock || dock}`)}"
+        title="${escapeHtml(`${event.type}`)}"
         style="top:${top}px;height:${height}px;left:${left};width:${width};"
         class="absolute z-[1] overflow-hidden rounded-xl border border-l-4 ${style.border} ${style.card} p-2 text-left shadow-sm hover:z-10 hover:shadow-md focus:z-10 focus:outline-none focus:ring-2 focus:ring-blue-500">
-        <div class="flex items-center justify-between gap-1"><span class="truncate font-mono text-[10px] font-semibold ${style.text}">${escapeHtml(event.fileName || 'Activity')}</span>${label}</div>
-        <div class="mt-1 truncate text-xs font-semibold ${style.text}">${escapeHtml(event.title || event.message || event.type || 'Activity')}</div>
-        <div class="mt-1 truncate text-[11px]">${escapeHtml(event.startTime || '')}–${escapeHtml(event.endTime || '')} · ${Number(event.pallets) || 0} PC's</div>
-        <span class="mt-1 inline-block rounded border px-1.5 py-0.5 text-[10px] ${STATUS_STYLES[event.status] || STATUS_STYLES.Scheduled}">${escapeHtml(event.status || 'Scheduled')}</span>
+        <div class="flex items-center justify-between gap-1"><span class="truncate font-mono text-[10px] font-semibold ${style.text}">${escapeHtml( event.type || 'Activity')}</div>
+        <!--div class="mt-1 truncate text-xs font-semibold ${style.text}">${escapeHtml( event.type || 'Activity')}@</div-->
+        <div class="mt-1 truncate text-[11px]">${Number(event.pallets) || 0} PC's</div>
+        <!--span class="mt-1 inline-block rounded border px-1.5 py-0.5 text-[10px] ${STATUS_STYLES[event.status] || STATUS_STYLES.Scheduled}">${escapeHtml(event.status || 'Scheduled')}</span-->
       </button>`;
     }).join('');
 
@@ -97,9 +97,9 @@ export function renderDayView(container, events, state, actions) {
   }).join('');
 
   container.innerHTML = `<div class="min-w-[${80 + docks.length * 210}px]">
-    <div class="sticky top-0 z-20 flex border-b border-slate-200 bg-slate-50">
+    <div class="sticky1 top-0 z-20 flex border-b border-slate-200 bg-slate-50">
       <div class="w-20 shrink-0 border-r p-3 text-center text-xs font-bold">Time</div>
-      ${docks.map(dock => `<div class="flex min-w-[210px] flex-1 items-center justify-between border-r p-3 text-xs font-bold last:border-0"><span>${escapeHtml(dock)}</span><span class="ml-2 rounded bg-slate-200 px-1.5 py-0.5 font-mono text-[10px]">${events.filter(event => (String(event.dock || 'Dock A1').trim() || 'Dock A1') === dock).length}</span></div>`).join('')}
+      ${docks.map(dock => `<div class="flex min-w-[210px] flex-1 items-center justify-between border-r p-3 text-xs font-bold last:border-0"><span>${escapeHtml(dock)}</span><span class="ml-2 rounded bg-slate-200 px-1.5 py-0.5 font-mono text-[10px]">${events.filter(event => (String(event.dock || 'Dock').trim() || 'Dock') === dock).length}</span></div>`).join('')}
     </div>
     <div class="flex"><div class="w-20 shrink-0 border-r bg-slate-50/60 pt-2">${hours}</div><div class="flex flex-1">${dockColumns}</div></div>
   </div>`;

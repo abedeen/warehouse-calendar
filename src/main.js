@@ -132,7 +132,7 @@ async function openDetail(fileName) {
     </span>
     <h3 class="text-xl font-bold mt-1">${escapeHtml(item.title || item.message || 'Activity')}</h3>
     <p class="text-sm text-slate-600">${escapeHtml(item.date || '')} · ${escapeHtml(item.startTime || '')}–${escapeHtml(item.endTime || '')}</p>
-    <p class="text-sm"><b>Dock:</b> ${escapeHtml(item.dock || 'Dock A1')}</p>
+    <p class="text-sm"><b>Dock:</b> ${escapeHtml(item.dock || 'Dock')}</p>
     <p class="text-sm"><b>Vehicle / crew:</b> ${escapeHtml(item.carrier || item.sender || 'Warehouse Team')}</p>
     <p class="text-sm"><b>Stone count:</b> ${Number(item.pallets ?? item.stoneCount) || 0} PC's</p>
     
