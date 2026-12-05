@@ -4,7 +4,7 @@ export function renderDayView(container, events, state, actions) {
   const startHour = 6, endHour = 22, hourHeight = 64;
   const times = Array.from({ length: endHour - startHour }, (_, i) => `<div class="h-16 border-b border-slate-200 pr-3 text-right"><span class="relative -top-2 font-mono text-[11px] text-slate-400">${String(i + startHour).padStart(2, '0')}:00</span></div>`).join('');
   const columns = DOCKS.map(dock => {
-    const cards = events.filter(event => (event.dock || 'Dock A1') === dock).map(event => {
+    const cards = events.filter(event => (event.dock || 'Dock') === dock).map(event => {
       const style = ACTIVITY_TYPES[event.type];
       const start = Math.max(startHour * 60, timeToMinutes(event.startTime));
       const end = Math.min(endHour * 60, timeToMinutes(event.endTime));

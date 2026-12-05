@@ -25,6 +25,23 @@ function toast(message) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.add('translate-y-20', 'opacity-0'), 3000);
 }
+async function showImage(imagePath){ 
+  console.log("Image logic will come here")
+  try {
+      const item2= imagePath.replace("/uploads/","photos/")
+      const imageUrl = await googleDrive.fetchImageObjectURL(item2);
+      return (imageUrl)
+  
+  // // Directly bind this value to an HTML image node snippet
+  // const imgElement = document.createElement('img');
+  // imgElement.src = imageUrl;
+  // document.body.appendChild(imgElement);
+    
+} catch (err) {
+  console.error("Failed to load path asset", err);
+}
+}
+
 function visibleActivities() { return selectPeriodActivities(store.listActivities(), state); }
 function render() {
   const range = getPeriodDateRange(state.currentDate, state.view);
@@ -73,15 +90,71 @@ async function syncDrive(config = driveControls.readConfig()) {
   return entries.length;
 }
 
-function openDetail(fileName) {
+ // 1. ADD the 'async' keyword here so you can use 'await' inside the method body
+async function openDetail(fileName) {
   const raw = store.readFile(fileName);
   if (!raw) return;
   const item = JSON.parse(raw);
   state.selectedActivityId = fileName;
-  $('#detail-content').innerHTML = `<span class="inline-block rounded border px-2 py-1 text-xs ${ACTIVITY_TYPES[item.type]?.badge || ''}">${escapeHtml(item.type || 'Inward')}</span><h3 class="text-xl font-bold">${escapeHtml(item.title || item.message || 'Activity')}</h3><p class="text-sm text-slate-600">${escapeHtml(item.date || '')} · ${escapeHtml(item.startTime || '')}–${escapeHtml(item.endTime || '')}</p><p class="text-sm"><b>Dock:</b> ${escapeHtml(item.dock || 'Dock A1')}</p><p class="text-sm"><b>Carrier / crew:</b> ${escapeHtml(item.carrier || item.sender || 'Warehouse Team')}</p><p class="text-sm"><b>Stone count:</b> ${Number(item.pallets ?? item.stoneCount) || 0} PC's</p><p class="whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-sm">${escapeHtml(item.notes || item.message || '')}</p><p class="font-mono text-xs text-slate-500">${escapeHtml(fileName)}</p>`;
+
+  // Set up a placeholder loading state while images fetch from Google Drive
+  $('#detail-content').innerHTML = '<p class="text-sm text-slate-500 p-4">Loading data and images...</p>';
+
+  let imgHTML = "";
+
+  // 2. Fetch all images if they exist inside your item schema definition
+  if (item.photos && Array.isArray(item.photos)) {
+    try {
+      // Map photos to array of active promises to download them concurrently
+      const photoPromises = item.photos.map(async (photo) => {
+        try {
+          // ADD 'await' here to get the actual "blob:http://..." memory link
+          const imageUrl = await showImage(photo); 
+          return `<img src="${imageUrl}" class="activity-photo-clickable w-24 h-24 object-cover rounded border m-1 cursor-zoom-in hover:scale-105 transition-transform" alt="Activity Photo" style="width: 120px; height: 120px; object-fit: cover; margin: 4px; border-radius: 4px; cursor: zoom-in;" />`;
+        } catch (err) {
+          console.error(`Failed to load photo: ${photo}`, err);
+          return ''; // Skip broken paths gracefully without breaking the layout
+        }
+      });
+
+      // Wait for all image downloads to complete in the background
+      const htmlFragments = await Promise.all(photoPromises);
+      imgHTML = htmlFragments.join('');
+    } catch (error) {
+      console.error("Error processing activity assets:", error);
+    }
+  }
+
+  // 3. Combine your activity metadata text AND the images into ONE single innerHTML assignment
+  $('#detail-content').innerHTML = `
+    <span class="inline-block rounded border px-2 py-1 text-xs ${ACTIVITY_TYPES[item.type]?.badge || ''}">
+      ${escapeHtml(item.type || 'Inward')}
+    </span>
+    <h3 class="text-xl font-bold mt-1">${escapeHtml(item.title || item.message || 'Activity')}</h3>
+    <p class="text-sm text-slate-600">${escapeHtml(item.date || '')} · ${escapeHtml(item.startTime || '')}–${escapeHtml(item.endTime || '')}</p>
+    <p class="text-sm"><b>Dock:</b> ${escapeHtml(item.dock || 'Dock A1')}</p>
+    <p class="text-sm"><b>Vehicle / crew:</b> ${escapeHtml(item.carrier || item.sender || 'Warehouse Team')}</p>
+    <p class="text-sm"><b>Stone count:</b> ${Number(item.pallets ?? item.stoneCount) || 0} PC's</p>
+    
+    <!-- Render Image Gallery Section if images are present -->
+    ${imgHTML ? `
+      <div class="mt-3">
+        <p class="text-sm font-semibold text-slate-700 mb-1">Activity Photos:</p>
+        <div class="flex flex-wrap bg-slate-50 p-2 rounded-xl border border-slate-100">
+          ${imgHTML}
+        </div>
+      </div>
+    ` : ''}
+
+    <p class="whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-sm mt-3">${escapeHtml(item.notes || item.message || '')}</p>
+    <p class="font-mono text-xs text-slate-500 mt-2">${escapeHtml(fileName)}</p>
+  `;
+
+  // Animate and display the details sidebar panel overlay
   $('#detail').classList.remove('translate-x-full');
   $('#detail-backdrop').classList.remove('hidden');
 }
+
 function closeDetail() {
   $('#detail').classList.add('translate-x-full');
   $('#detail-backdrop').classList.add('hidden');
@@ -151,3 +224,51 @@ if (params.has('provider') && params.get('provider') === 'gdrive') {
   driveControls.open();
   toast('Configure Google OAuth and sign in to pull Drive activities');
 }
+// Initialize Modal Event Handler Hooks once your DOM is ready
+function initImagePopupHandlers() {
+  const modal = $('#image-popup-modal') || document.getElementById('image-popup-modal');
+  const popupImg = $('#popup-image') || document.getElementById('popup-image');
+
+  if (!modal || !popupImg) return;
+
+  // 1. Listen for clicks on images inside the detail container layout frame
+  document.addEventListener('click', (event) => {
+    // Check if the clicked target item is an activity photo node
+    if (event.target.classList.contains('activity-photo-clickable')) {
+      const sourceUrl = event.target.src;
+      
+      // Assign the active blob memory pointer link to the modal target node
+      popupImg.src = sourceUrl;
+      
+      // Remove hidden configuration classes to trigger layout display animations
+      modal.classList.remove('hidden');
+      setTimeout(() => {
+        modal.classList.remove('opacity-0');
+      }, 10);
+    }
+  });
+
+  // 2. Hide modal window view on click outside the image canvas boundary line
+  modal.addEventListener('click', (event) => {
+    // If the click lands exactly on the backdrop layer panel or close button, hide it
+    if (event.target === modal || event.target.id === 'close-popup') {
+      modal.classList.add('opacity-0');
+      
+      // Delay appending hidden state until the opacity fade-out finish transition completes
+      setTimeout(() => {
+        modal.classList.add('hidden');
+        popupImg.src = ''; // Flush image source to optimize memory allocation
+      }, 300);
+    }
+  });
+
+  // 3. Accessibility: Close modal panel if user hits the Escape keyboard key
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !modal.classList.contains('hidden')) {
+      modal.click();
+    }
+  });
+}
+
+// Call the initializer rule directly when launching your application
+initImagePopupHandlers();

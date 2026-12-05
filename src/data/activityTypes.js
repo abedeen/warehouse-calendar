@@ -7,7 +7,7 @@ export const ACTIVITY_TYPES = {
 };
 export const EVENT_TYPES = Object.keys(ACTIVITY_TYPES);
 export const DEFAULT_SELECTED_TYPES = ['Inward', 'Outward', 'Asset Out', 'Photos'];
-export const DOCKS = ['Dock A1', 'Dock A2', 'Dock B1', 'Cold Storage', 'Zone C'];
+export const DOCKS = ['Dock'];
 export const STATUS_STYLES = {
   Scheduled: 'bg-slate-100 text-slate-700 border-slate-200',
   'In Progress': 'bg-blue-100 text-blue-800 border-blue-200',

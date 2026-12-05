@@ -11,7 +11,7 @@ export function renderGoogleDriveControls(root, handlers, config) {
       <section class="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
         <header class="flex items-center justify-between border-b bg-slate-50 px-6 py-4">
           <div><h2 class="text-sm font-bold text-slate-900">Google Drive connection</h2><p class="mt-1 text-xs text-slate-500">Sign in, then import message-*.json files from your WMS folder.</p></div>
-          <button id="drive-close" type="button" class="rounded p-2 text-slate-500 hover:bg-slate-200" aria-label="Close">✕</button>
+          <button id="drive-close" type="button" class="rounded p-2 text-slate-500 hover:bg-slate-200" aria-label="Close">✕1</button>
         </header>
         <div class="space-y-4 p-6">
           <p class="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">Use your Google OAuth Web Client ID and the ID of the WMS-Activities parent folder. If it contains a <code>data</code> folder, files are read from there; otherwise the selected folder is searched.</p>
@@ -50,13 +50,25 @@ export function renderGoogleDriveControls(root, handlers, config) {
   }
   function close() {
     modal.classList.add('hidden');
+    
     modal.classList.remove('flex');
   }
-  function setStatus(message, signedIn = false) {
-    status.textContent = message;
-    root.querySelector('#drive-dot').className = `h-2 w-2 rounded-full ${signedIn ? 'bg-emerald-400' : 'bg-amber-400'}`;
-    root.querySelector('#drive-label').textContent = signedIn ? 'Google Drive · Connected' : 'Google Drive';
-  }
+function setStatus(message, signedIn = false) {
+  status.textContent = message;
+
+  root.querySelector('#drive-dot').className =
+    `h-2 w-2 rounded-full ${signedIn ? 'bg-emerald-400' : 'bg-amber-400'}`;
+
+  root.querySelector('#drive-label').textContent =
+    signedIn ? 'Google Drive · Connected' : 'Google Drive';
+}
+
+// Run this during UI setup, after setStatus is defined.
+const restoredSession = handlers.isSignedIn();
+setStatus(
+  restoredSession ? 'Authenticated · Session restored' : 'Not signed in',
+  restoredSession
+);
 
   root.querySelector('#drive-open').addEventListener('click', open);
   root.querySelector('#drive-close').addEventListener('click', close);
@@ -64,6 +76,7 @@ export function renderGoogleDriveControls(root, handlers, config) {
   root.querySelector('#drive-signin').addEventListener('click', async () => {
     try {
       const saved = persistConfig();
+      console.log("ok...")
       if (!saved.folderId) throw new Error('Enter your WMS-Activities folder ID first.');
       setStatus('Opening Google sign-in…');
       await handlers.signIn(saved);
@@ -80,7 +93,8 @@ export function renderGoogleDriveControls(root, handlers, config) {
       setStatus('Pulling JSON activity files from Drive…', handlers.isSignedIn());
       const count = await handlers.sync(saved);
       setStatus(`Synced ${count} activity files`, true);
-      handlers.toast(`Pulled ${count} activity files from Google Drive`);
+      handlers.toast(`Pulled ${count} activity files from Google Drive`);      
+      close();
     } catch (error) {
       setStatus(error.message, handlers.isSignedIn());
       handlers.toast(error.message);
