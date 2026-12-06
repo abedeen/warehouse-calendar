@@ -131,23 +131,21 @@ async function openDetail(fileName) {
       ${escapeHtml(item.type || 'Inward')}
     </span>
     <h3 class="text-xl font-bold mt-1">${escapeHtml(item.title || item.message || 'Activity')}</h3>
-    <p class="text-sm text-slate-600">${escapeHtml(item.date || '')} · ${escapeHtml(item.startTime || '')}–${escapeHtml(item.endTime || '')}</p>
-    <p class="text-sm"><b>Dock:</b> ${escapeHtml(item.dock || 'Dock')}</p>
-    <p class="text-sm"><b>Vehicle / crew:</b> ${escapeHtml(item.carrier || item.sender || 'Warehouse Team')}</p>
-    <p class="text-sm"><b>Stone count:</b> ${Number(item.pallets ?? item.stoneCount) || 0} PC's</p>
-    
-    <!-- Render Image Gallery Section if images are present -->
-    ${imgHTML ? `
       <div class="mt-3">
         <p class="text-sm font-semibold text-slate-700 mb-1">Activity Photos:</p>
         <div class="flex flex-wrap bg-slate-50 p-2 rounded-xl border border-slate-100">
           ${imgHTML}
         </div>
       </div>
-    ` : ''}
 
-    <p class="whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-sm mt-3">${escapeHtml(item.notes || item.message || '')}</p>
-    <p class="font-mono text-xs text-slate-500 mt-2">${escapeHtml(fileName)}</p>
+    <p class="text-sm text-slate-600">${escapeHtml(item.date || '')} · ${escapeHtml(item.startTime || '')}–${escapeHtml(item.endTime || '')}</p>
+    <p class="text-sm"><b>Dock1:</b> ${escapeHtml(item.dock || 'Dock')}</p>
+    <p class="text-sm"><b>Vehicle / crew:</b> ${escapeHtml(item.carrier || item.sender || 'Warehouse Team')}</p>
+    <p class="text-sm"><b>Stone count:</b> ${Number(item.pallets ?? item.stoneCount) || 0} PC's</p>
+    
+    
+    
+
   `;
 
   // Animate and display the details sidebar panel overlay
