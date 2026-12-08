@@ -287,7 +287,8 @@ export class GoogleDriveClient {
   }
 
   async getFileIdFromPath(relativePath) {
-    if (!this.dataFolderId) this.dataFolderId = '1QhWJTqWl5E4Xupj_DSAftTDWCqb4l4hy';
+    if (!this.dataFolderId) this.dataFolderId = localStorage.getItem('drive-folder-id') || '';
+    // static work TODO
     const segments = relativePath.split('/').filter(path => path && path.trim() !== '');
     const firstSegment = segments[0];
     let currentParentId = this.dataFolderId;

@@ -130,14 +130,14 @@ async function openDetail(fileName) {
     <span class="inline-block rounded border px-2 py-1 text-xs ${ACTIVITY_TYPES[item.type]?.badge || ''}">
       ${escapeHtml(item.type || 'Inward')}
     </span>
-    <h3 class="text-xl font-bold mt-1">${escapeHtml(item.title || item.message || 'Activity')}</h3>
+    
       <div class="mt-3">
         <p class="text-sm font-semibold text-slate-700 mb-1">Activity Photos:</p>
         <div class="flex flex-wrap bg-slate-50 p-2 rounded-xl border border-slate-100">
           ${imgHTML}
         </div>
       </div>
-
+    <p class="text-sm text-slate-600 font-bold mt-1">${escapeHtml(item.title || item.message || 'Activity')}</h3>
     <p class="text-sm text-slate-600">${escapeHtml(item.date || '')} · ${escapeHtml(item.startTime || '')}–${escapeHtml(item.endTime || '')}</p>
     <p class="text-sm"><b>Dock1:</b> ${escapeHtml(item.dock || 'Dock')}</p>
     <p class="text-sm"><b>Vehicle / crew:</b> ${escapeHtml(item.carrier || item.sender || 'Warehouse Team')}</p>
