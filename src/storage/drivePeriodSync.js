@@ -12,7 +12,7 @@ let lastPeriodKey = '';
 function getPeriodKey() {
   const view = document.querySelector('[data-view].bg-blue-600')?.dataset.view || '';
   const label = document.querySelector('#date-label')?.textContent?.trim() || '';
-  return `${view}:${label}`;
+  return view && label ? `${view}:${label}` : '';
 }
 
 function setSyncStatus(message, failed = false) {
@@ -34,41 +34,41 @@ function showSyncToast(message, failed = false) {
   showSyncToast.timer = window.setTimeout(() => toast.classList.add('translate-y-20', 'opacity-0'), failed ? 5000 : 3000);
 }
 
-async function syncVisiblePeriod() {
+async function syncVisiblePeriod(force = false) {
   if (syncing || document.visibilityState === 'hidden' || !drive.isSignedIn) return;
   const periodKey = getPeriodKey();
-  if (!periodKey || periodKey === lastPeriodKey) return;
-  lastPeriodKey = periodKey;
+  if (!periodKey || (!force && periodKey === lastPeriodKey)) return;
 
   const config = (() => {
     try { return JSON.parse(localStorage.getItem(CONFIG_KEY) || '{}'); } catch { return {}; }
   })();
   if (!config.folderId) return;
 
+  lastPeriodKey = periodKey;
   syncing = true;
-  setSyncStatus('Loading this period…');
+  setSyncStatus('Refreshing Drive activities…');
   try {
+    // Fetch current Drive contents on startup and whenever the visible period changes.
     const entries = await drive.listActivities(config.folderId);
-    const records = JSON.parse(localStorage.getItem(ACTIVITY_KEY) || '{}');
-    let changed = false;
-    for (const [fileName, raw] of entries) {
-      if (records[fileName] !== raw) {
-        records[fileName] = raw;
-        changed = true;
-      }
-    }
-    if (changed) {
-      localStorage.setItem(ACTIVITY_KEY, JSON.stringify(records));
-      showSyncToast(`Loaded ${entries.length} activities for this ${periodKey.split(':')[0]}. Refreshing…`);
+    const freshRecords = Object.fromEntries(entries);
+    const cachedRecords = (() => {
+      try { return JSON.parse(localStorage.getItem(ACTIVITY_KEY) || '{}'); } catch { return {}; }
+    })();
+    const same = Object.keys(cachedRecords).length === Object.keys(freshRecords).length
+      && Object.entries(freshRecords).every(([fileName, raw]) => cachedRecords[fileName] === raw);
+
+    if (!same) {
+      localStorage.setItem(ACTIVITY_KEY, JSON.stringify(freshRecords));
+      showSyncToast(`Loaded ${entries.length} fresh activities from Google Drive. Refreshing…`);
       window.location.reload();
     } else {
-      setSyncStatus('Connected · period is up to date');
+      setSyncStatus('Connected · Drive data is up to date');
     }
   } catch (error) {
     lastPeriodKey = '';
-    setSyncStatus(error.message || 'Period sync failed', true);
-    showSyncToast(error.message || 'Could not load this period from Google Drive.', true);
-    console.warn('Google Drive period sync failed:', error);
+    setSyncStatus(error.message || 'Drive sync failed', true);
+    showSyncToast(error.message || 'Could not refresh data from Google Drive.', true);
+    console.warn('Google Drive refresh failed:', error);
   } finally {
     syncing = false;
   }
@@ -77,12 +77,15 @@ async function syncVisiblePeriod() {
 document.addEventListener('click', event => {
   if (!event.target.closest(PERIOD_SELECTOR)) return;
   window.clearTimeout(debounceTimer);
-  debounceTimer = window.setTimeout(syncVisiblePeriod, 0);
+  debounceTimer = window.setTimeout(() => syncVisiblePeriod(), 0);
 });
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
     lastPeriodKey = '';
-    syncVisiblePeriod();
+    syncVisiblePeriod(true);
   }
 });
+
+// Initial render in main.js creates the date label and active view before this runs.
+window.setTimeout(() => syncVisiblePeriod(true), 0);
