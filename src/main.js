@@ -28,7 +28,7 @@ function toast(message) {
   toastTimer = setTimeout(() => el.classList.add('translate-y-20', 'opacity-0'), 3000);
 }
 
-async function showImage(imagePath){
+async function showImage(imagePath) {
   try {
     const item2 = imagePath.replace('/uploads/', 'photos/');
     return await googleDrive.fetchImageObjectURL(item2);
@@ -101,7 +101,6 @@ async function openDetail(fileName) {
   state.selectedActivityId = fileName;
 
   $('#detail-content').innerHTML = '<p class="text-sm text-slate-500 p-4">Loading data and images...</p>';
-
   let imgHTML = '';
   if (item.photos && Array.isArray(item.photos)) {
     try {
@@ -161,10 +160,15 @@ $('#today').addEventListener('click', () => {
   periodSync.schedule(true);
 });
 
-$('#prev').addEventListener('click', () => {
+$('#prev').addEventListener('click', async () => {
   state.currentDate = state.view === 'day' ? addDays(state.currentDate, -1) : state.view === 'week' ? addDays(state.currentDate, -7) : new Date(state.currentDate.getFullYear(), state.currentDate.getMonth() - 1, 1);
   render();
-  periodSync.schedule(true);
+  // periodSync.schedule(true);
+  try {
+    await syncDrive(driveControls.readConfig());
+  } catch (error) {
+    toast(error.message);
+  }
 });
 
 $('#next').addEventListener('click', () => {
