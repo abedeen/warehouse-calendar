@@ -192,10 +192,15 @@ $('#next').addEventListener('click',async () => {
   }
 });
 
-document.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => {
+document.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', async () => {
   state.view = button.dataset.view;
   render();
-  periodSync.schedule(true);
+ // periodSync.schedule(true);
+     try {
+    await syncDrive(driveControls.readConfig());
+  } catch (error) {
+    toast(error.message);
+  }
 }));
 
 $('#reset').addEventListener('click', () => { state.selectedTypes = new Set(DEFAULT_SELECTED_TYPES); render(); toast('Filters reset'); });
