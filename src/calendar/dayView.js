@@ -128,7 +128,7 @@ export function renderDayView(container, events, state, actions) {
   }).join('');
 
   container.innerHTML = `<div class="min-w-[${80 + docks.length * 210}px]">
-    <div class="sticky top-0 z-20 flex border-b border-slate-200 bg-slate-50">
+    <div class="sticky top-0 z-20 flex border-b ">
       <div class="w-20 shrink-0 border-r p-3 text-center text-xs font-bold">Time</div>
       ${docks.map(dock => `<div class="flex min-w-[210px] flex-1 items-center justify-between border-r p-3 text-xs font-bold last:border-0"><span>${escapeHtml(dock)}</span><span class="ml-2 rounded bg-slate-200 px-1.5 py-0.5 font-mono text-[10px]">${events.filter(event => (String(event.dock || 'Dock').trim() || 'Dock') === dock).length}</span></div>`).join('')}
     </div>

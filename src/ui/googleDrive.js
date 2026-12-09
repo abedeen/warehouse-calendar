@@ -21,7 +21,7 @@ export function renderGoogleDriveControls(root, handlers, config) {
           <div class="flex flex-wrap justify-end gap-2 border-t pt-4">
             <button id="drive-signout" type="button" class="mr-auto rounded-lg px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100">Sign out</button>
             <button id="drive-signin" type="button" class="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500">Sign in with Google</button>
-            <button id="drive-sync" type="button" class="rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-500">Pull Drive data</button>
+            <button id="drive-sync" type="button" class="hidden rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-500">Pull Drive data</button>
           </div>
         </div>
       </section>
@@ -83,6 +83,7 @@ setStatus(
      // console.log('Calling handlers.signIn with config:', saved);
       await handlers.signIn(saved);
       setStatus('Authenticated · Ready to pull data', true);
+      close();
     } catch (error) {
       setStatus(error.message);
       handlers.toast(error.message);
