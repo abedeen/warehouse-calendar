@@ -83,11 +83,19 @@ export class GoogleDriveClient {
     }
   }
 
-  get isSignedIn() {
-    if (!this.accessToken || !this.tokenExpiresAt || Date.now() >= this.tokenExpiresAt - 60_000) {
-      this.clearPersistedSession();
+get isSignedIn() {
+    const EXPIRY_BUFFER_MS = 60_000; // 1 minute safety buffer
+  this.accessToken = localStorage.getItem('gdrive_token');
+  this.tokenExpiresAt  = localStorage.getItem('gdrive_expires_at');
+           
+    if (
+      !this.accessToken ||
+      !this.tokenExpiresAt ||
+      Date.now() >= this.tokenExpiresAt - EXPIRY_BUFFER_MS
+    ) {
       return false;
     }
+
     return true;
   }
 
@@ -97,6 +105,7 @@ export class GoogleDriveClient {
     try {
       localStorage.removeItem('gdrive_token');
       localStorage.removeItem('gdrive_expires_at');
+      localStorage.removeItem('wms_calendar_activities_v1');
     } catch (error) {
       console.warn('Could not clear Google Drive session:', error);
     }
@@ -123,6 +132,7 @@ export class GoogleDriveClient {
         client_id: clientId,
         scope: OAUTH_SCOPE,
         callback: response => {
+          console.log('Google sign-in response:', response);
           if (response.error) {
             reject(new Error(response.error_description || response.error || 'Google authorization failed.'));
             return;

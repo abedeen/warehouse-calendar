@@ -31,6 +31,7 @@ export function renderGoogleDriveControls(root, handlers, config) {
   const modal = root.querySelector('#drive-modal');
   const clientInput = root.querySelector('#drive-client-id');
   const folderInput = root.querySelector('#drive-folder-id');
+  localStorage.setItem('drive-folder-id', folderInput.value);
   const status = root.querySelector('#drive-status');
   clientInput.value = config.clientId || '';
   folderInput.value = config.folderId || '';
@@ -79,6 +80,7 @@ setStatus(
       console.log("ok...")
       if (!saved.folderId) throw new Error('Enter your WMS-Activities folder ID first.');
       setStatus('Opening Google sign-in…');
+     // console.log('Calling handlers.signIn with config:', saved);
       await handlers.signIn(saved);
       setStatus('Authenticated · Ready to pull data', true);
     } catch (error) {

@@ -149,6 +149,7 @@ async function saveJson() {
 }
 
 document.addEventListener('click', event => {
+  console.log("ok..")
   const openButton = event.target.closest('#edit-json-open');
   if (openButton) {
     try {

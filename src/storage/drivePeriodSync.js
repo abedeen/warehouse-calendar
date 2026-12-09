@@ -3,7 +3,7 @@ import { GoogleDriveClient } from './googleDrive.js';
 const CONFIG_KEY = 'wms_google_drive_settings_v1';
 const ACTIVITY_KEY = 'wms_calendar_activities_v1';
 const RELOAD_PERIOD_KEY = 'wms_drive_period_sync_reload';
-const PERIOD_SELECTOR = '#prev, #next, #today, [data-view], [data-day]';
+const PERIOD_SELECTOR = '#prev, #next, #today, [data-view], [data-day], .lucide-chevron-left';
 const DRIVE_API = 'https://www.googleapis.com/drive/v3';
 
 const drive = new GoogleDriveClient();
@@ -69,10 +69,13 @@ function datePrefixes(start, end) {
   return prefixes;
 }
 
+let periodFetchSeq = 0;
+
 async function fetchPeriodActivities(folderId, period) {
+  const fetchId = ++periodFetchSeq;
   const parentId = await drive.resolveDataFolder(folderId);
-  const prefixClauses = datePrefixes(period.start, period.end)
-    .map(prefix => `name contains '${prefix}'`);
+  const expectedPrefixes = datePrefixes(period.start, period.end);
+  const prefixClauses = expectedPrefixes.map(prefix => `name contains '${prefix}'`);
   const query = [
     `'${parentId.replaceAll("'", "\\'")}' in parents`,
     "name contains 'message-'",
@@ -92,37 +95,58 @@ async function fetchPeriodActivities(folderId, period) {
       includeItemsFromAllDrives: 'true',
     });
     if (pageToken) params.set('pageToken', pageToken);
-    console.info(`Google Drive period query (${period.key}):`, query);
+    console.info(`[#${fetchId}] Drive query (${period.key}):`, { parentId, query });
     const response = await drive.request(`${DRIVE_API}/files?${params}`);
     const page = await response.json();
     files.push(...(page.files || []));
     pageToken = page.nextPageToken || '';
   } while (pageToken);
 
-  const results = await Promise.all(files.map(async file => {
+  const matchedFiles = files.filter(file =>
+    expectedPrefixes.some(prefix => file.name.startsWith(prefix))
+  );
+
+  console.info(
+    `[#${fetchId}] Drive files (${period.key}): total=${files.length}, matched=${matchedFiles.length}`,
+    matchedFiles.map(f => f.name)
+  );
+
+  const results = await Promise.all(matchedFiles.map(async file => {
     try {
-      const response = await drive.request(`${DRIVE_API}/files/${encodeURIComponent(file.id)}?alt=media&supportsAllDrives=true`);
+      const response = await drive.request(
+        `${DRIVE_API}/files/${encodeURIComponent(file.id)}?alt=media&supportsAllDrives=true`
+      );
       const raw = await response.text();
       JSON.parse(raw);
       drive.fileIds.set(file.name, file.id);
       return [file.name, raw];
     } catch (error) {
-      console.warn(`Skipping unreadable Drive file ${file.name}`, error);
+      console.warn(`[#${fetchId}] Skipping unreadable Drive file ${file.name}`, error);
       return null;
     }
   }));
-  return results.filter(Boolean);
-}
 
+  const valid = results.filter(Boolean);
+  console.info(
+    `[#${fetchId}] Fetched ${valid.length} valid activities for ${period.key}:`,
+    valid.map(([name]) => name)
+  );
+  return valid;
+}
 async function syncVisiblePeriod(force = false) {
-  if (syncing || document.visibilityState === 'hidden' || !drive.isSignedIn) return;
+  console.log('syncVisiblePeriod called. Force:', force, 'Syncing:', syncing, 'Last Period Key:', lastPeriodKey);
+  if (syncing || document.visibilityState === 'hidden' || !drive.isSignedIn)
+    {
+      setSyncStatus('Drive sync failed', true);
+      return;
+    }
   const period = getVisiblePeriod();
-  if (!period || (!force && period.key === lastPeriodKey)) return;
+  // if (!period || (!force && period.key === lastPeriodKey)) return;
 
   const config = (() => {
     try { return JSON.parse(localStorage.getItem(CONFIG_KEY) || '{}'); } catch { return {}; }
   })();
-  if (!config.folderId) return;
+   if (!config.folderId) return;
 
   lastPeriodKey = period.key;
   syncing = true;
@@ -137,7 +161,7 @@ async function syncVisiblePeriod(force = false) {
     // The session marker prevents the startup sync from causing a reload loop.
     sessionStorage.setItem(RELOAD_PERIOD_KEY, period.key);
     showSyncToast(`Fetched ${entries.length} activities for ${period.start} – ${period.end}. Refreshing…`);
-    window.location.reload();
+    //window.location.reload();
   } catch (error) {
     lastPeriodKey = '';
     setSyncStatus(error.message || 'Drive sync failed', true);
@@ -149,6 +173,7 @@ async function syncVisiblePeriod(force = false) {
 }
 
 document.addEventListener('click', event => {
+  console.log('Document click event:', event.target);
   if (!event.target.closest(PERIOD_SELECTOR)) return;
   window.clearTimeout(debounceTimer);
   debounceTimer = window.setTimeout(() => syncVisiblePeriod(), 0);
@@ -162,13 +187,13 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // On reload after a successful fetch, skip one startup request. A later page refresh still fetches fresh data.
-window.setTimeout(() => {
-  const period = getVisiblePeriod();
-  const reloadPeriod = sessionStorage.getItem(RELOAD_PERIOD_KEY);
-  if (reloadPeriod && period?.key === reloadPeriod) {
-    sessionStorage.removeItem(RELOAD_PERIOD_KEY);
-    lastPeriodKey = period.key;
-    return;
-  }
-  syncVisiblePeriod(true);
-}, 0);
+// window.setTimeout(() => {
+//   const period = getVisiblePeriod();
+//   const reloadPeriod = sessionStorage.getItem(RELOAD_PERIOD_KEY);
+//   if (reloadPeriod && period?.key === reloadPeriod) {
+//     sessionStorage.removeItem(RELOAD_PERIOD_KEY);
+//     lastPeriodKey = period.key;
+//     return;
+//   }
+//   syncVisiblePeriod(true);
+// }, 0);
