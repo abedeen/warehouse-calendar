@@ -275,11 +275,10 @@ $('#detail-download').addEventListener('click', () => {
 
 render();
 //periodSync.schedule(true);
- try {
-    await syncDrive(driveControls.readConfig());
-  } catch (error) {
-    toast(error.message);
-  }
+if (googleDrive.isSignedIn) {
+  syncDrive(driveControls.readConfig())
+    .catch(error => toast(error.message));
+}
 
 const params = new URLSearchParams(window.location.search);
 if (params.has('provider') && params.get('provider') === 'gdrive') {

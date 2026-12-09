@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite --port 8080 --strictPort --host 127.0.0.1",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "clean": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\""
   },
   "devDependencies": {
     "vite": "^6.0.0",
