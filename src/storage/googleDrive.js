@@ -132,7 +132,7 @@ get isSignedIn() {
         client_id: clientId,
         scope: OAUTH_SCOPE,
         callback: response => {
-          console.log('Google sign-in response:', response);
+         // console.log('Google sign-in response:', response);
           if (response.error) {
             reject(new Error(response.error_description || response.error || 'Google authorization failed.'));
             return;

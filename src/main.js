@@ -63,11 +63,16 @@ function render() {
   $('#view-title').textContent = { day: 'Day dock timeline', week: 'Weekly schedule', month: 'Monthly activity overview' }[state.view];
   renderCalendar(calendar, activities, state, {
     open: openDetail,
-    openDay: iso => {
+    openDay: async iso => {
       state.currentDate = parseISODate(iso);
       state.view = 'day';
       render();
-      periodSync.schedule(true);
+     // periodSync.schedule(true);
+       try {
+    await syncDrive(driveControls.readConfig());
+  } catch (error) {
+    toast(error.message);
+  }
     },
   });
   window.lucide?.createIcons();
@@ -154,10 +159,15 @@ function download(fileName, raw) {
 
 function escapeHtml(value = '') { return String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char])); }
 
-$('#today').addEventListener('click', () => {
+$('#today').addEventListener('click', async () => {
   state.currentDate = parseISODate(TODAY);
   render();
-  periodSync.schedule(true);
+ // periodSync.schedule(true);
+   try {
+    await syncDrive(driveControls.readConfig());
+  } catch (error) {
+    toast(error.message);
+  }
 });
 
 $('#prev').addEventListener('click', async () => {
@@ -171,10 +181,15 @@ $('#prev').addEventListener('click', async () => {
   }
 });
 
-$('#next').addEventListener('click', () => {
+$('#next').addEventListener('click',async () => {
   state.currentDate = state.view === 'day' ? addDays(state.currentDate, 1) : state.view === 'week' ? addDays(state.currentDate, 7) : new Date(state.currentDate.getFullYear(), state.currentDate.getMonth() + 1, 1);
   render();
-  periodSync.schedule(true);
+  //periodSync.schedule(true);
+    try {
+    await syncDrive(driveControls.readConfig());
+  } catch (error) {
+    toast(error.message);
+  }
 });
 
 document.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => {
@@ -216,7 +231,15 @@ $('#activity-form').addEventListener('submit', async event => {
     modal.classList.add('hidden');
     modal.classList.remove('flex');
     render();
-    periodSync.schedule(true);
+    state.currentDate = parseISODate(iso);
+  state.view = 'day';
+  render();
+  // periodSync.schedule(true);
+  try {
+    await syncDrive(driveControls.readConfig());
+  } catch (error) {
+    toast(error.message);
+  }
     toast(googleDrive.isSignedIn ? `Added ${created.fileName} to Google Drive` : `Added ${created.fileName} to this browser`);
   } catch (error) { toast(error.message); }
 });
@@ -231,7 +254,11 @@ $('#delete').addEventListener('click', async () => {
     store.deleteActivity(fileName);
     closeDetail();
     render();
-    periodSync.schedule(true);
+     try {
+        await syncDrive(driveControls.readConfig());
+      } catch (error) {
+        toast(error.message);
+      }
     toast(`Deleted ${fileName}${googleDrive.isSignedIn ? ' from Drive' : ''}`);
   } catch (error) { toast(error.message); }
 });
@@ -242,7 +269,12 @@ $('#detail-download').addEventListener('click', () => {
 });
 
 render();
-periodSync.schedule(true);
+//periodSync.schedule(true);
+ try {
+    await syncDrive(driveControls.readConfig());
+  } catch (error) {
+    toast(error.message);
+  }
 
 const params = new URLSearchParams(window.location.search);
 if (params.has('provider') && params.get('provider') === 'gdrive') {
