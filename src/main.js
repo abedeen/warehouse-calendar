@@ -4,6 +4,7 @@ import { formatDateISO, parseISODate, addDays, getPeriodDateRange, TODAY } from 
 import { selectPeriodActivities } from './data/selectors.js';
 import { createFileStore } from './storage/fileStore.js';
 import { GoogleDriveClient } from './storage/googleDrive.js';
+import { createDrivePeriodSync } from './storage/drivePeriodSync.js';
 import { renderCalendar } from './calendar/render.js';
 import { renderFilters, renderShell } from './ui/shell.js';
 import { readGoogleDriveConfig, renderGoogleDriveControls } from './ui/googleDrive.js';
@@ -11,6 +12,7 @@ import { readGoogleDriveConfig, renderGoogleDriveControls } from './ui/googleDri
 const app = document.querySelector('#app');
 const store = createFileStore();
 const googleDrive = new GoogleDriveClient();
+const periodSync = createDrivePeriodSync(store, googleDrive);
 const driveConfig = readGoogleDriveConfig();
 store.initialize();
 renderShell(app);
@@ -25,21 +27,14 @@ function toast(message) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.add('translate-y-20', 'opacity-0'), 3000);
 }
-async function showImage(imagePath){ 
-  console.log("Image logic will come here")
+
+async function showImage(imagePath){
   try {
-      const item2= imagePath.replace("/uploads/","photos/")
-      const imageUrl = await googleDrive.fetchImageObjectURL(item2);
-      return (imageUrl)
-  
-  // // Directly bind this value to an HTML image node snippet
-  // const imgElement = document.createElement('img');
-  // imgElement.src = imageUrl;
-  // document.body.appendChild(imgElement);
-    
-} catch (err) {
-  console.error("Failed to load path asset", err);
-}
+    const item2 = imagePath.replace('/uploads/', 'photos/');
+    return await googleDrive.fetchImageObjectURL(item2);
+  } catch (err) {
+    console.error('Failed to load path asset', err);
+  }
 }
 
 function visibleActivities() { return selectPeriodActivities(store.listActivities(), state); }
@@ -66,8 +61,25 @@ function render() {
   $('#outbound-pieces').textContent = `${outbound.reduce((sum, item) => sum + item.pallets, 0)} PC's`;
   $('#activity-count').textContent = `Showing ${activities.length} ${activities.length === 1 ? 'activity' : 'activities'}`;
   $('#view-title').textContent = { day: 'Day dock timeline', week: 'Weekly schedule', month: 'Monthly activity overview' }[state.view];
-  renderCalendar(calendar, activities, state, { open: openDetail, openDay: iso => { state.currentDate = parseISODate(iso); state.view = 'day'; render(); } });
+  renderCalendar(calendar, activities, state, {
+    open: openDetail,
+    openDay: iso => {
+      state.currentDate = parseISODate(iso);
+      state.view = 'day';
+      render();
+      periodSync.schedule(true);
+    },
+  });
   window.lucide?.createIcons();
+}
+
+async function syncDrive(config = driveControls.readConfig()) {
+  if (!googleDrive.isSignedIn) throw new Error('Sign in with Google before pulling Drive data.');
+  const entries = await googleDrive.listActivities(config.folderId);
+  store.replaceAll(entries);
+  render();
+  await periodSync.syncVisiblePeriod(true);
+  return entries.length;
 }
 
 const driveControls = renderGoogleDriveControls(app, {
@@ -82,73 +94,47 @@ const driveControls = renderGoogleDriveControls(app, {
   signOut: () => googleDrive.signOut(),
 }, driveConfig);
 
-async function syncDrive(config = driveControls.readConfig()) {
-  if (!googleDrive.isSignedIn) throw new Error('Sign in with Google before pulling Drive data.');
-  const entries = await googleDrive.listActivities(config.folderId);
-  store.replaceAll(entries);
-  render();
-  return entries.length;
-}
-
- // 1. ADD the 'async' keyword here so you can use 'await' inside the method body
 async function openDetail(fileName) {
   const raw = store.readFile(fileName);
   if (!raw) return;
   const item = JSON.parse(raw);
   state.selectedActivityId = fileName;
 
-  // Set up a placeholder loading state while images fetch from Google Drive
   $('#detail-content').innerHTML = '<p class="text-sm text-slate-500 p-4">Loading data and images...</p>';
 
-  let imgHTML = "";
-
-  // 2. Fetch all images if they exist inside your item schema definition
+  let imgHTML = '';
   if (item.photos && Array.isArray(item.photos)) {
     try {
-      // Map photos to array of active promises to download them concurrently
-      const photoPromises = item.photos.map(async (photo) => {
+      const photoPromises = item.photos.map(async photo => {
         try {
-          // ADD 'await' here to get the actual "blob:http://..." memory link
-          const imageUrl = await showImage(photo); 
-          return `<img src="${imageUrl}" class="activity-photo-clickable w-24 h-24 object-cover rounded border m-1 cursor-zoom-in hover:scale-105 transition-transform" alt="Activity Photo" style="width: 120px; height: 120px; object-fit: cover; margin: 4px; border-radius: 4px; cursor: zoom-in;" />`;
+          const imageUrl = await showImage(photo);
+          return `<img src="${imageUrl}" class="activity-photo-clickable w-24 h-24 object-cover rounded border m-1 cursor-zoom-in hover:scale-105 transition-transform" alt="Activity Photo">`;
         } catch (err) {
           console.error(`Failed to load photo: ${photo}`, err);
-          return ''; // Skip broken paths gracefully without breaking the layout
+          return '';
         }
       });
-
-      // Wait for all image downloads to complete in the background
-      const htmlFragments = await Promise.all(photoPromises);
-      imgHTML = htmlFragments.join('');
+      imgHTML = (await Promise.all(photoPromises)).join('');
     } catch (error) {
-      console.error("Error processing activity assets:", error);
+      console.error('Error processing activity assets:', error);
     }
   }
 
-  // 3. Combine your activity metadata text AND the images into ONE single innerHTML assignment
   $('#detail-content').innerHTML = `
     <span class="inline-block rounded border px-2 py-1 text-xs ${ACTIVITY_TYPES[item.type]?.badge || ''}">
       ${escapeHtml(item.type || 'Inward')}
     </span>
-    
-      <div class="mt-3">
-        <p class="text-sm font-semibold text-slate-700 mb-1">Activity Photos:</p>
-        <div class="flex flex-wrap bg-slate-50 p-2 rounded-xl border border-slate-100">
-          ${imgHTML}
-        </div>
-      </div>
-    <p class="text-sm text-slate-600 font-bold mt-1">${escapeHtml(item.title || item.message || 'Activity')}</h3>
+    <div class="mt-3">
+      <p class="text-sm font-semibold text-slate-700 mb-1">Activity Photos:</p>
+      <div class="flex flex-wrap bg-slate-50 p-2 rounded-xl border border-slate-100">${imgHTML}</div>
+    </div>
+    <p class="text-sm text-slate-600 font-bold mt-1">${escapeHtml(item.title || item.message || 'Activity')}</p>
     <p class="text-sm text-slate-600">${escapeHtml(item.date || '')} · ${escapeHtml(item.startTime || '')}–${escapeHtml(item.endTime || '')}</p>
     <p class="text-sm"><b>Dock1:</b> ${escapeHtml(item.dock || 'Dock')}</p>
     <p class="text-sm"><b>Vehicle / crew:</b> ${escapeHtml(item.carrier || item.sender || 'Warehouse Team')}</p>
     <p class="text-sm"><b>Stone count:</b> ${Number(item.pallets ?? item.stoneCount) || 0} PC's</p>
-    
-    
-    
-
   `;
 
-  // Animate and display the details sidebar panel overlay
   $('#detail').classList.remove('translate-x-full');
   $('#detail-backdrop').classList.remove('hidden');
 }
@@ -158,6 +144,7 @@ function closeDetail() {
   $('#detail-backdrop').classList.add('hidden');
   state.selectedActivityId = null;
 }
+
 function download(fileName, raw) {
   if (!raw) return;
   const url = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
@@ -165,16 +152,43 @@ function download(fileName, raw) {
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
+
 function escapeHtml(value = '') { return String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char])); }
 
-$('#today').addEventListener('click', () => { state.currentDate = parseISODate(TODAY); render(); });
-$('#prev').addEventListener('click', () => { state.currentDate = state.view === 'day' ? addDays(state.currentDate, -1) : state.view === 'week' ? addDays(state.currentDate, -7) : new Date(state.currentDate.getFullYear(), state.currentDate.getMonth() - 1, 1); render(); });
-$('#next').addEventListener('click', () => { state.currentDate = state.view === 'day' ? addDays(state.currentDate, 1) : state.view === 'week' ? addDays(state.currentDate, 7) : new Date(state.currentDate.getFullYear(), state.currentDate.getMonth() + 1, 1); render(); });
-document.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => { state.view = button.dataset.view; render(); }));
+$('#today').addEventListener('click', () => {
+  state.currentDate = parseISODate(TODAY);
+  render();
+  periodSync.schedule(true);
+});
+
+$('#prev').addEventListener('click', () => {
+  state.currentDate = state.view === 'day' ? addDays(state.currentDate, -1) : state.view === 'week' ? addDays(state.currentDate, -7) : new Date(state.currentDate.getFullYear(), state.currentDate.getMonth() - 1, 1);
+  render();
+  periodSync.schedule(true);
+});
+
+$('#next').addEventListener('click', () => {
+  state.currentDate = state.view === 'day' ? addDays(state.currentDate, 1) : state.view === 'week' ? addDays(state.currentDate, 7) : new Date(state.currentDate.getFullYear(), state.currentDate.getMonth() + 1, 1);
+  render();
+  periodSync.schedule(true);
+});
+
+document.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => {
+  state.view = button.dataset.view;
+  render();
+  periodSync.schedule(true);
+}));
+
 $('#reset').addEventListener('click', () => { state.selectedTypes = new Set(DEFAULT_SELECTED_TYPES); render(); toast('Filters reset'); });
 const modal = $('#activity-modal');
-$('#create').addEventListener('click', () => { const form = $('#activity-form'); form.elements.date.value = formatDateISO(state.currentDate); modal.classList.remove('hidden'); modal.classList.add('flex'); form.elements.title.focus(); });
+$('#create').addEventListener('click', () => {
+  const form = $('#activity-form');
+  form.elements.date.value = formatDateISO(state.currentDate);
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+});
 modal.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => { modal.classList.add('hidden'); modal.classList.remove('flex'); }));
+
 $('#activity-form').addEventListener('submit', async event => {
   event.preventDefault();
   const formEl = event.currentTarget;
@@ -195,11 +209,14 @@ $('#activity-form').addEventListener('submit', async event => {
     state.currentDate = parseISODate(created.date);
     state.view = 'day';
     formEl.reset();
-    modal.classList.add('hidden'); modal.classList.remove('flex');
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
     render();
+    periodSync.schedule(true);
     toast(googleDrive.isSignedIn ? `Added ${created.fileName} to Google Drive` : `Added ${created.fileName} to this browser`);
   } catch (error) { toast(error.message); }
 });
+
 $('#detail-close').addEventListener('click', closeDetail);
 $('#detail-backdrop').addEventListener('click', closeDetail);
 $('#delete').addEventListener('click', async () => {
@@ -208,65 +225,53 @@ $('#delete').addEventListener('click', async () => {
   try {
     if (googleDrive.isSignedIn) await googleDrive.deleteActivity(fileName);
     store.deleteActivity(fileName);
-    closeDetail(); render(); toast(`Deleted ${fileName}${googleDrive.isSignedIn ? ' from Drive' : ''}`);
+    closeDetail();
+    render();
+    periodSync.schedule(true);
+    toast(`Deleted ${fileName}${googleDrive.isSignedIn ? ' from Drive' : ''}`);
   } catch (error) { toast(error.message); }
 });
+
 $('#detail-download').addEventListener('click', () => {
   if (!state.selectedActivityId) return;
   download(state.selectedActivityId, store.readFile(state.selectedActivityId));
 });
 
 render();
+periodSync.schedule(true);
+
 const params = new URLSearchParams(window.location.search);
 if (params.has('provider') && params.get('provider') === 'gdrive') {
   driveControls.open();
   toast('Configure Google OAuth and sign in to pull Drive activities');
 }
-// Initialize Modal Event Handler Hooks once your DOM is ready
+
 function initImagePopupHandlers() {
   const modal = $('#image-popup-modal') || document.getElementById('image-popup-modal');
   const popupImg = $('#popup-image') || document.getElementById('popup-image');
-
   if (!modal || !popupImg) return;
 
-  // 1. Listen for clicks on images inside the detail container layout frame
-  document.addEventListener('click', (event) => {
-    // Check if the clicked target item is an activity photo node
+  document.addEventListener('click', event => {
     if (event.target.classList.contains('activity-photo-clickable')) {
-      const sourceUrl = event.target.src;
-      
-      // Assign the active blob memory pointer link to the modal target node
-      popupImg.src = sourceUrl;
-      
-      // Remove hidden configuration classes to trigger layout display animations
+      popupImg.src = event.target.src;
       modal.classList.remove('hidden');
-      setTimeout(() => {
-        modal.classList.remove('opacity-0');
-      }, 10);
+      setTimeout(() => modal.classList.remove('opacity-0'), 10);
     }
   });
 
-  // 2. Hide modal window view on click outside the image canvas boundary line
-  modal.addEventListener('click', (event) => {
-    // If the click lands exactly on the backdrop layer panel or close button, hide it
+  modal.addEventListener('click', event => {
     if (event.target === modal || event.target.id === 'close-popup') {
       modal.classList.add('opacity-0');
-      
-      // Delay appending hidden state until the opacity fade-out finish transition completes
       setTimeout(() => {
         modal.classList.add('hidden');
-        popupImg.src = ''; // Flush image source to optimize memory allocation
+        popupImg.src = '';
       }, 300);
     }
   });
 
-  // 3. Accessibility: Close modal panel if user hits the Escape keyboard key
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !modal.classList.contains('hidden')) {
-      modal.click();
-    }
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !modal.classList.contains('hidden')) modal.click();
   });
 }
 
-// Call the initializer rule directly when launching your application
 initImagePopupHandlers();
