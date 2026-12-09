@@ -1,6 +1,33 @@
 const DRIVE_API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3';
 const OAUTH_SCOPE = 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly';
+let activeDriveRequests = 0;
+let driveProgressIndicator;
+
+function showDriveProgress() {
+  activeDriveRequests += 1;
+  if (!driveProgressIndicator) {
+    driveProgressIndicator = document.createElement('div');
+    driveProgressIndicator.id = 'google-drive-progress';
+    driveProgressIndicator.className = 'fixed bottom-5 left-1/2 z-[120] flex -translate-x-1/2 items-center gap-3 rounded-xl bg-slate-900 px-4 py-3 text-sm font-medium text-white shadow-xl';
+    driveProgressIndicator.setAttribute('role', 'status');
+    driveProgressIndicator.setAttribute('aria-live', 'polite');
+    driveProgressIndicator.innerHTML = `
+      <svg class="h-5 w-5 animate-spin text-sky-400" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+        <path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V0C5.373 0 0 5.373 0 12h4z" transform="translate(0 0)"></path>
+      </svg>
+      <span>Loading data from Google Drive…</span>`;
+  }
+  if (!driveProgressIndicator.isConnected) document.body.appendChild(driveProgressIndicator);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    activeDriveRequests = Math.max(0, activeDriveRequests - 1);
+    if (activeDriveRequests === 0) driveProgressIndicator?.remove();
+  };
+}
 
 function normalizeFolderId(input) {
   const value = String(input || '').trim();
@@ -83,19 +110,11 @@ export class GoogleDriveClient {
     }
   }
 
-get isSignedIn() {
-    const EXPIRY_BUFFER_MS = 60_000; // 1 minute safety buffer
-  this.accessToken = localStorage.getItem('gdrive_token');
-  this.tokenExpiresAt  = localStorage.getItem('gdrive_expires_at');
-           
-    if (
-      !this.accessToken ||
-      !this.tokenExpiresAt ||
-      Date.now() >= this.tokenExpiresAt - EXPIRY_BUFFER_MS
-    ) {
-      return false;
-    }
-
+  get isSignedIn() {
+    const EXPIRY_BUFFER_MS = 60_000;
+    this.accessToken = localStorage.getItem('gdrive_token');
+    this.tokenExpiresAt = localStorage.getItem('gdrive_expires_at');
+    if (!this.accessToken || !this.tokenExpiresAt || Date.now() >= this.tokenExpiresAt - EXPIRY_BUFFER_MS) return false;
     return true;
   }
 
@@ -123,16 +142,13 @@ get isSignedIn() {
 
   async signIn(clientId) {
     if (!clientId) throw new Error('Enter your Google OAuth Client ID first.');
-    if (!window.google?.accounts?.oauth2) {
-      throw new Error('Google Identity Services is still loading. Wait and try again.');
-    }
-
+    if (!window.google?.accounts?.oauth2) throw new Error('Google Identity Services is still loading. Wait and try again.');
     return new Promise((resolve, reject) => {
       const tokenClient = window.google.accounts.oauth2.initTokenClient({
         client_id: clientId,
         scope: OAUTH_SCOPE,
         callback: response => {
-         // console.log('Google sign-in response:', response);
+          console.log('Google sign-in response:', response);
           if (response.error) {
             reject(new Error(response.error_description || response.error || 'Google authorization failed.'));
             return;
@@ -160,23 +176,28 @@ get isSignedIn() {
 
   async request(url, options = {}) {
     if (!this.isSignedIn) throw new Error('Your Google Drive session has expired. Sign in again.');
-    const response = await fetch(url, {
-      ...options,
-      headers: { Authorization: `Bearer ${this.accessToken}`, ...options.headers },
-    });
-    if (response.status === 401) {
-      this.clearPersistedSession();
-      throw new Error('Google Drive session expired. Sign in again.');
-    }
-    if (!response.ok) {
-      let detail = '';
-      try { detail = (await response.json()).error?.message || ''; } catch {}
-      if (response.status === 404) {
-        throw new Error(`Google Drive file or folder not found. Verify the Folder ID and share it with ${await this.accountNameHint()}.`);
+    const releaseProgress = showDriveProgress();
+    try {
+      const response = await fetch(url, {
+        ...options,
+        headers: { Authorization: `Bearer ${this.accessToken}`, ...options.headers },
+      });
+      if (response.status === 401) {
+        this.clearPersistedSession();
+        throw new Error('Google Drive session expired. Sign in again.');
       }
-      throw new Error(detail || `Google Drive request failed (${response.status}).`);
+      if (!response.ok) {
+        let detail = '';
+        try { detail = (await response.json()).error?.message || ''; } catch {}
+        if (response.status === 404) {
+          throw new Error(`Google Drive file or folder not found. Verify the Folder ID and share it with ${await this.accountNameHint()}.`);
+        }
+        throw new Error(detail || `Google Drive request failed (${response.status}).`);
+      }
+      return response;
+    } finally {
+      releaseProgress();
     }
-    return response;
   }
 
   async accountNameHint() {
@@ -250,7 +271,6 @@ get isSignedIn() {
         const response = await this.request(`${DRIVE_API}/files/${encodeURIComponent(file.id)}?alt=media&supportsAllDrives=true`);
         const raw = await response.text();
         const activity = JSON.parse(raw);
-        // Verify the JSON date too, so filenames cannot put an item in the wrong period.
         const date = String(activity.date || activity.timestamp || '').slice(0, 10);
         const { start, end } = visibleDateRange();
         if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < start || date > end) return null;
@@ -270,9 +290,7 @@ get isSignedIn() {
   async uploadActivity(folderInput, fileName, document) {
     const parentId = await this.resolveDataFolder(folderInput);
     const date = String(document.date || '').slice(0, 10);
-    const safeFileName = /^\d{4}-\d{2}-\d{2}_/.test(fileName)
-      ? fileName
-      : `${date}_${fileName}`;
+    const safeFileName = /^\d{4}-\d{2}-\d{2}_/.test(fileName) ? fileName : `${date}_${fileName}`;
     if (!/^\d{4}-\d{2}-\d{2}_/.test(safeFileName)) {
       throw new Error('Activity must have a valid YYYY-MM-DD date before it can be uploaded.');
     }
@@ -298,7 +316,6 @@ get isSignedIn() {
 
   async getFileIdFromPath(relativePath) {
     if (!this.dataFolderId) this.dataFolderId = localStorage.getItem('drive-folder-id') || '';
-    // static work TODO
     const segments = relativePath.split('/').filter(path => path && path.trim() !== '');
     const firstSegment = segments[0];
     let currentParentId = this.dataFolderId;
