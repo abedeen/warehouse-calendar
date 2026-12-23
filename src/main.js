@@ -100,18 +100,30 @@ const driveControls = renderGoogleDriveControls(app, {
 }, driveConfig);
 
 async function openDetail(fileName) {
-  const raw = store.readFile(fileName);
-  if (!raw) return;
-  const item = JSON.parse(raw);
   state.selectedActivityId = fileName;
+  const detailContent = $('#detail-content');
+  $('#detail').classList.remove('translate-x-full');
+  $('#detail-backdrop').classList.remove('hidden');
+  detailContent.innerHTML = '<p role="status" aria-live="polite" class="text-sm text-slate-500 p-4">Loading activity and photos…</p>';
 
-  $('#detail-content').innerHTML = '<p class="text-sm text-slate-500 p-4">Loading data and images...</p>';
-  let imgHTML = '';
-  if (item.photos && Array.isArray(item.photos)) {
-    try {
+  try {
+    let raw = store.readFile(fileName);
+    if (googleDrive.isSignedIn) {
+      const { folderId } = driveControls.readConfig();
+      if (folderId) {
+        const driveRaw = await googleDrive.fetchActivity(fileName, folderId);
+        if (driveRaw) raw = driveRaw;
+      }
+    }
+    if (!raw) throw new Error(`Activity data is not available for ${fileName}.`);
+
+    const item = JSON.parse(raw);
+    let imgHTML = '';
+    if (Array.isArray(item.photos)) {
       const photoPromises = item.photos.map(async photo => {
         try {
           const imageUrl = await showImage(photo);
+          if (!imageUrl) return '';
           return `<img src="${imageUrl}" class="activity-photo-clickable w-24 h-24 object-cover rounded border m-1 cursor-zoom-in hover:scale-105 transition-transform" alt="Activity Photo">`;
         } catch (err) {
           console.error(`Failed to load photo: ${photo}`, err);
@@ -119,28 +131,27 @@ async function openDetail(fileName) {
         }
       });
       imgHTML = (await Promise.all(photoPromises)).join('');
-    } catch (error) {
-      console.error('Error processing activity assets:', error);
     }
+
+    detailContent.innerHTML = `
+      <span class="inline-block rounded border px-2 py-1 text-xs ${ACTIVITY_TYPES[item.type]?.badge || ''}">
+        ${escapeHtml(item.type || 'Inward')}
+      </span>
+      <div class="mt-3">
+        <p class="text-sm font-semibold text-slate-700 mb-1">Activity Photos:</p>
+        <div class="flex flex-wrap bg-slate-50 p-2 rounded-xl border border-slate-100">${imgHTML}</div>
+      </div>
+      <p class="text-sm text-slate-600 font-bold mt-1">${escapeHtml(item.title || item.message || 'Activity')}</p>
+      <p class="text-sm text-slate-600">${escapeHtml(item.date || '')} · ${escapeHtml(item.startTime || '')}–${escapeHtml(item.endTime || '')}</p>
+      <p class="text-sm"><b>Dock1:</b> ${escapeHtml(item.dock || 'Dock')}</p>
+      <p class="text-sm"><b>Vehicle / crew:</b> ${escapeHtml(item.carrier || item.sender || 'Warehouse Team')}</p>
+      <p class="text-sm"><b>Stone count:</b> ${Number(item.pallets ?? item.stoneCount) || 0} PC's</p>
+    `;
+  } catch (error) {
+    console.error(`Could not load activity details for ${fileName}`, error);
+    detailContent.innerHTML = `<p role="alert" class="p-4 text-sm text-red-700">${escapeHtml(error.message || 'Could not load activity details.')}</p>`;
+    toast(error.message || 'Could not load activity details.');
   }
-
-  $('#detail-content').innerHTML = `
-    <span class="inline-block rounded border px-2 py-1 text-xs ${ACTIVITY_TYPES[item.type]?.badge || ''}">
-      ${escapeHtml(item.type || 'Inward')}
-    </span>
-    <div class="mt-3">
-      <p class="text-sm font-semibold text-slate-700 mb-1">Activity Photos:</p>
-      <div class="flex flex-wrap bg-slate-50 p-2 rounded-xl border border-slate-100">${imgHTML}</div>
-    </div>
-    <p class="text-sm text-slate-600 font-bold mt-1">${escapeHtml(item.title || item.message || 'Activity')}</p>
-    <p class="text-sm text-slate-600">${escapeHtml(item.date || '')} · ${escapeHtml(item.startTime || '')}–${escapeHtml(item.endTime || '')}</p>
-    <p class="text-sm"><b>Dock1:</b> ${escapeHtml(item.dock || 'Dock')}</p>
-    <p class="text-sm"><b>Vehicle / crew:</b> ${escapeHtml(item.carrier || item.sender || 'Warehouse Team')}</p>
-    <p class="text-sm"><b>Stone count:</b> ${Number(item.pallets ?? item.stoneCount) || 0} PC's</p>
-  `;
-
-  $('#detail').classList.remove('translate-x-full');
-  $('#detail-backdrop').classList.remove('hidden');
 }
 
 function closeDetail() {

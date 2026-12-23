@@ -287,6 +287,30 @@ export class GoogleDriveClient {
     return activities.filter(Boolean);
   }
 
+  async fetchActivity(fileName, folderInput) {
+    const parentId = await this.resolveDataFolder(folderInput);
+    let fileId = this.fileIds.get(fileName);
+
+    if (!fileId) {
+      const query = `'${escapeDriveQuery(parentId)}' in parents and name='${escapeDriveQuery(fileName)}' and trashed=false`;
+      const params = new URLSearchParams({
+        q: query,
+        fields: 'files(id,name)',
+        pageSize: '1',
+        supportsAllDrives: 'true',
+        includeItemsFromAllDrives: 'true',
+      });
+      const response = await this.request(`${DRIVE_API}/files?${params}`);
+      const { files = [] } = await response.json();
+      fileId = files[0]?.id;
+      if (!fileId) return null;
+      this.fileIds.set(fileName, fileId);
+    }
+
+    const response = await this.request(`${DRIVE_API}/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`);
+    return response.text();
+  }
+
   async uploadActivity(folderInput, fileName, document) {
     const parentId = await this.resolveDataFolder(folderInput);
     const date = String(document.date || '').slice(0, 10);

@@ -69,7 +69,7 @@ function showDetailLoadingState() {
   content.innerHTML = `
     <div role="status" aria-live="polite" class="flex min-h-40 flex-col items-center justify-center gap-3 text-sm text-slate-600">
       <span aria-hidden="true" class="h-8 w-8 animate-spin rounded-full border-4 border-slate-200 border-t-blue-600"></span>
-      <span>Loading activity and photos from Google Drive…</span>
+      <span>Loading activity and photos…</span>
     </div>`;
 
   // openDetail() writes its own loading placeholder before awaiting the photo
@@ -80,7 +80,7 @@ function showDetailLoadingState() {
       content.innerHTML = `
         <div role="status" aria-live="polite" class="flex min-h-40 flex-col items-center justify-center gap-3 text-sm text-slate-600">
           <span aria-hidden="true" class="h-8 w-8 animate-spin rounded-full border-4 border-slate-200 border-t-blue-600"></span>
-          <span>Loading activity and photos from Google Drive…</span>
+          <span>Loading activity and photos…</span>
         </div>`;
     }
   }, 0);
