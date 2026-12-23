@@ -31,7 +31,9 @@ function toast(message) {
 async function showImage(imagePath) {
   try {
     const item2 = imagePath.replace('/uploads/', 'photos/');
-    return await googleDrive.fetchImageObjectURL(item2);
+    const cleanPath = String(imagePath || '').replace(/^\/+/, '');
+
+    return await googleDrive.fetchImageObjectURL(cleanPath);
   } catch (err) {
     console.error('Failed to load path asset', err);
   }
@@ -120,18 +122,29 @@ async function openDetail(fileName) {
     const item = JSON.parse(raw);
     let imgHTML = '';
     if (Array.isArray(item.photos)) {
-      const photoPromises = item.photos.map(async photo => {
-        try {
-          const imageUrl = await showImage(photo);
-          if (!imageUrl) return '';
-          return `<img src="${imageUrl}" class="activity-photo-clickable w-24 h-24 object-cover rounded border m-1 cursor-zoom-in hover:scale-105 transition-transform" alt="Activity Photo">`;
-        } catch (err) {
-          console.error(`Failed to load photo: ${photo}`, err);
-          return '';
-        }
-      });
-      imgHTML = (await Promise.all(photoPromises)).join('');
+  const photoPromises = item.photos.map(async photo => {
+    try {
+      const rawPath = typeof photo === 'string' ? photo : photo?.imagePath || photo?.path || '';
+      const cleanPath = String(rawPath).replace(/^\/+/, '');
+      console.log('cleanPath:', cleanPath);
+      const imageUrl = await showImage(cleanPath);
+      // console.log('imageUrl:', imageUrl);
+      if (!imageUrl) return '';
+
+      const isVideo = /\.(mp4|webm|mov)(\?.*)?$/i.test(cleanPath);
+      if (isVideo) {
+        return `<video src="${imageUrl}#t=0.5" class="activity-photo-clickable w-24 h-24 object-cover rounded border m-1 cursor-zoom-in hover:scale-105 transition-transform bg-black" muted playsinline preload="auto" aria-label="Activity Video"></video>`;
+      }
+
+      return `<img src="${imageUrl}" class="activity-photo-clickable w-24 h-24 object-cover rounded border m-1 cursor-zoom-in hover:scale-105 transition-transform" alt="Activity Photo">`;
+    } catch (err) {
+      console.error(`Failed to load photo: ${photo}`, err);
+      return '';
     }
+  });
+  imgHTML = (await Promise.all(photoPromises)).join('');
+}
+
 
     detailContent.innerHTML = `
       <span class="inline-block rounded border px-2 py-1 text-xs ${ACTIVITY_TYPES[item.type]?.badge || ''}">
@@ -300,22 +313,50 @@ if (params.has('provider') && params.get('provider') === 'gdrive') {
 function initImagePopupHandlers() {
   const modal = $('#image-popup-modal') || document.getElementById('image-popup-modal');
   const popupImg = $('#popup-image') || document.getElementById('popup-image');
+  const popupVideo = $('#popup-video') || document.getElementById('popup-video');
   if (!modal || !popupImg) return;
 
-  document.addEventListener('click', event => {
-    if (event.target.classList.contains('activity-photo-clickable')) {
-      popupImg.src = event.target.src;
-      modal.classList.remove('hidden');
-      setTimeout(() => modal.classList.remove('opacity-0'), 10);
+  const resetMedia = () => {
+    popupImg.src = '';
+    popupImg.classList.add('hidden');
+    if (popupVideo) {
+      popupVideo.pause();
+      popupVideo.removeAttribute('src');
+      popupVideo.load();
+      popupVideo.classList.add('hidden');
     }
+  };
+
+  document.addEventListener('click', event => {
+    const media = event.target.closest('.activity-photo-clickable');
+    if (!media) return;
+
+    const rawSrc = media.getAttribute('src') || media.currentSrc || media.src || '';
+    const isVideo = media.tagName === 'VIDEO' || rawSrc.includes('#t=');
+    const cleanSrc = rawSrc.replace(/#t=[^#]*$/, '');
+
+    resetMedia();
+
+    if (isVideo && popupVideo) {
+      popupVideo.src = cleanSrc;
+      popupVideo.classList.remove('hidden');
+      popupVideo.play().catch(() => {});
+    } else {
+      popupImg.src = cleanSrc;
+      popupImg.classList.remove('hidden');
+    }
+
+    modal.classList.remove('hidden');
+    setTimeout(() => modal.classList.remove('opacity-0'), 10);
   });
 
   modal.addEventListener('click', event => {
     if (event.target === modal || event.target.id === 'close-popup') {
       modal.classList.add('opacity-0');
+      if (popupVideo) popupVideo.pause();
       setTimeout(() => {
         modal.classList.add('hidden');
-        popupImg.src = '';
+        resetMedia();
       }, 300);
     }
   });
@@ -324,5 +365,6 @@ function initImagePopupHandlers() {
     if (event.key === 'Escape' && !modal.classList.contains('hidden')) modal.click();
   });
 }
+
 
 initImagePopupHandlers();

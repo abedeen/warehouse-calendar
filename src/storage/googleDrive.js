@@ -86,6 +86,7 @@ export class GoogleDriveClient {
   accessToken = '';
   tokenExpiresAt = 0;
   fileIds = new Map();
+  pathIds = new Map();
   dataFolderId = '';
   rootFolderId = '';
 
@@ -112,9 +113,11 @@ export class GoogleDriveClient {
 
   get isSignedIn() {
     const EXPIRY_BUFFER_MS = 60_000;
-    this.accessToken = localStorage.getItem('gdrive_token');
-    this.tokenExpiresAt = localStorage.getItem('gdrive_expires_at');
-    if (!this.accessToken || !this.tokenExpiresAt || Date.now() >= this.tokenExpiresAt - EXPIRY_BUFFER_MS) return false;
+    this.accessToken = localStorage.getItem('gdrive_token') || '';
+    this.tokenExpiresAt = Number(localStorage.getItem('gdrive_expires_at') || 0);
+    if (!this.accessToken || !this.tokenExpiresAt || Date.now() >= this.tokenExpiresAt - EXPIRY_BUFFER_MS) {
+      return false;
+    }
     return true;
   }
 
@@ -135,6 +138,7 @@ export class GoogleDriveClient {
       window.google.accounts.oauth2.revoke(this.accessToken, () => {});
     }
     this.fileIds.clear();
+    this.pathIds.clear();
     this.dataFolderId = '';
     this.rootFolderId = '';
     this.clearPersistedSession();
@@ -148,7 +152,7 @@ export class GoogleDriveClient {
         client_id: clientId,
         scope: OAUTH_SCOPE,
         callback: response => {
-          console.log('Google sign-in response:', response);
+          // console.log('Google sign-in response:', response);
           if (response.error) {
             reject(new Error(response.error_description || response.error || 'Google authorization failed.'));
             return;
@@ -205,23 +209,29 @@ export class GoogleDriveClient {
   }
 
   async resolveDataFolder(folderInput) {
-    const rootFolderId = normalizeFolderId(folderInput);
-    if (!rootFolderId) throw new Error('Enter the WMS-Activities/data folder ID.');
-    if (this.dataFolderId === rootFolderId) return rootFolderId;
+    const folderId = normalizeFolderId(folderInput);
+    if (!folderId) throw new Error('Enter the WMS-Activities/data folder ID.');
+    if (this.dataFolderId === folderId) return folderId;
 
-    const folderParams = new URLSearchParams({ fields: 'id,name,mimeType,driveId', supportsAllDrives: 'true' });
-    const folderResponse = await this.request(`${DRIVE_API}/files/${encodeURIComponent(rootFolderId)}?${folderParams}`);
+    const folderParams = new URLSearchParams({
+      fields: 'id,name,mimeType,driveId,parents',
+      supportsAllDrives: 'true',
+    });
+    const folderResponse = await this.request(`${DRIVE_API}/files/${encodeURIComponent(folderId)}?${folderParams}`);
     const folder = await folderResponse.json();
     if (folder.mimeType !== 'application/vnd.google-apps.folder') {
       throw new Error(`The supplied ID belongs to “${folder.name || 'a non-folder item'}”, not a folder. Paste a folder URL or folder ID.`);
     }
+
+    this.pathIds.clear();
+
     if (String(folder.name).toLowerCase() === 'data') {
-      this.rootFolderId = rootFolderId;
-      this.dataFolderId = rootFolderId;
-      return rootFolderId;
+      this.rootFolderId = folder.parents?.[0] || folderId;
+      this.dataFolderId = folderId;
+      return folderId;
     }
 
-    const query = `'${escapeDriveQuery(rootFolderId)}' in parents and mimeType='application/vnd.google-apps.folder' and name='data' and trashed=false`;
+    const query = `'${escapeDriveQuery(folderId)}' in parents and mimeType='application/vnd.google-apps.folder' and name='data' and trashed=false`;
     const params = new URLSearchParams({
       q: query,
       fields: 'files(id,name,driveId)',
@@ -231,8 +241,8 @@ export class GoogleDriveClient {
     });
     const search = await this.request(`${DRIVE_API}/files?${params}`);
     const { files = [] } = await search.json();
-    this.rootFolderId = rootFolderId;
-    this.dataFolderId = files[0]?.id || rootFolderId;
+    this.rootFolderId = folderId;
+    this.dataFolderId = files[0]?.id || folderId;
     return this.dataFolderId;
   }
 
@@ -323,7 +333,8 @@ export class GoogleDriveClient {
     form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
     form.append('file', new Blob([JSON.stringify(document, null, 2)], { type: 'application/json' }));
     const response = await this.request(`${UPLOAD_API}/files?uploadType=multipart&fields=id,name&supportsAllDrives=true`, {
-      method: 'POST', body: form,
+      method: 'POST',
+      body: form,
     });
     const created = await response.json();
     this.fileIds.set(fileName, created.id);
@@ -338,59 +349,100 @@ export class GoogleDriveClient {
     this.fileIds.delete(fileName);
   }
 
-  async getFileIdFromPath(relativePath) {
-    if (!this.dataFolderId) this.dataFolderId = localStorage.getItem('drive-folder-id') || '';
-    const segments = relativePath.split('/').filter(path => path && path.trim() !== '');
-    const firstSegment = segments[0];
-    let currentParentId = this.dataFolderId;
-
-    if (this.rootFolderId && this.rootFolderId !== this.dataFolderId) {
-      const query = `name = '${escapeDriveQuery(firstSegment)}' and '${escapeDriveQuery(this.dataFolderId)}' in parents and trashed = false`;
-      const params = new URLSearchParams({ q: query, fields: 'files(id)', pageSize: '1', supportsAllDrives: 'true' });
-      const response = await this.request(`${DRIVE_API}/files?${params}`);
-      const data = await response.json();
-      if (!data.files || data.files.length === 0) currentParentId = this.rootFolderId;
-    }
-
-    for (let i = 0; i < segments.length; i++) {
-      const name = segments[i];
-      const isLast = i === segments.length - 1;
-      const escapedName = escapeDriveQuery(name);
-      if (i === 0 && currentParentId !== this.dataFolderId) {
-        let query = `name = '${escapedName}' and '${escapeDriveQuery(this.rootFolderId)}' in parents and trashed = false`;
-        if (!isLast) query += " and mimeType = 'application/vnd.google-apps.folder'";
-        const params = new URLSearchParams({ q: query, fields: 'files(id)', pageSize: '1', supportsAllDrives: 'true' });
-        const response = await this.request(`${DRIVE_API}/files?${params}`);
-        const data = await response.json();
-        if (!data.files || data.files.length === 0) throw new Error(`Could not find "${name}" along path: ${relativePath}`);
-        currentParentId = data.files[0].id;
-        continue;
-      }
-
-      let query = `name = '${escapedName}' and '${escapeDriveQuery(currentParentId)}' in parents and trashed = false`;
-      if (!isLast) query += " and mimeType = 'application/vnd.google-apps.folder'";
-      const params = new URLSearchParams({
-        q: query,
-        fields: 'files(id,name)',
-        pageSize: '1',
-        supportsAllDrives: 'true',
-        includeItemsFromAllDrives: 'true',
-      });
-      const response = await this.request(`${DRIVE_API}/files?${params}`);
-      const data = await response.json();
-      const files = data.files || [];
-      if (files.length === 0) throw new Error(`Could not find "${name}" along path: ${relativePath}`);
-      currentParentId = files[0].id;
-    }
-    return currentParentId;
-  }
+  
 
   async fetchImageObjectURL(relativePath) {
     const fileId = await this.getFileIdFromPath(relativePath);
     const response = await this.request(`${DRIVE_API}/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`);
+  //  console.log('Fetched image from Google Drive:', relativePath, '->', fileId, response);
     return URL.createObjectURL(await response.blob());
   }
+    async findChildrenByName(parentId, name, expectFolder) {
+    let query = `name = '${escapeDriveQuery(name)}' and '${escapeDriveQuery(parentId)}' in parents and trashed = false`;
+    if (expectFolder) query += " and mimeType = 'application/vnd.google-apps.folder'";
+    const params = new URLSearchParams({
+      q: query,
+      fields: 'files(id,name,mimeType,shortcutDetails(targetId))',
+      pageSize: '20',
+      supportsAllDrives: 'true',
+      includeItemsFromAllDrives: 'true',
+    });
+    const response = await this.request(`${DRIVE_API}/files?${params}`);
+    const { files = [] } = await response.json();
+    return files;
+  }
+
+  async findFileFallback(parentId, fileName) {
+    const stem = fileName.replace(/\.[^.]+$/, '');
+    const suffix = stem.split('_').pop() || stem;
+    const query = `'${escapeDriveQuery(parentId)}' in parents and name contains '${escapeDriveQuery(suffix)}' and trashed = false`;
+    const params = new URLSearchParams({
+      q: query,
+      fields: 'files(id,name,mimeType,shortcutDetails(targetId))',
+      pageSize: '20',
+      supportsAllDrives: 'true',
+      includeItemsFromAllDrives: 'true',
+    });
+    const response = await this.request(`${DRIVE_API}/files?${params}`);
+    const { files = [] } = await response.json();
+    return files[0] || null;
+  }
+
+  async getFileIdFromPath(relativePath) {
+    const segments = String(relativePath || '')
+      .split('/')
+      .map(segment => segment.trim())
+      .filter(Boolean);
+    if (segments.length === 0) throw new Error(`Invalid empty path: ${relativePath}`);
+
+    const normalizedKey = segments.join('/');
+    const cached = this.pathIds.get(normalizedKey);
+    if (cached) return cached;
+
+    if (!this.dataFolderId) {
+      const savedFolder = normalizeFolderId(localStorage.getItem('drive-folder-id') || '');
+      if (savedFolder) await this.resolveDataFolder(savedFolder);
+    }
+    if (!this.dataFolderId) {
+      throw new Error('Google Drive folder ID is not configured.');
+    }
+
+    let currentNodes = [...new Set([this.dataFolderId, this.rootFolderId].filter(Boolean))].map(id => ({ id }));
+
+    for (let i = 0; i < segments.length; i++) {
+      const name = segments[i];
+      const isLast = i === segments.length - 1;
+      const nextNodes = [];
+
+      for (const node of currentNodes) {
+        const matches = await this.findChildrenByName(node.id, name, !isLast);
+        nextNodes.push(...matches);
+
+        if (isLast && matches.length === 0) {
+          const fallback = await this.findFileFallback(node.id, name);
+          if (fallback) nextNodes.push(fallback);
+        }
+      }
+
+      if (nextNodes.length === 0) {
+        console.warn(`No match for "${name}" inside parent IDs:`, currentNodes.map(n => n.id));
+        throw new Error(`Could not find "${name}" along path: ${relativePath}`);
+      }
+      currentNodes = nextNodes;
+    }
+
+    const match = currentNodes[0];
+    const resolvedId =
+      match.mimeType === 'application/vnd.google-apps.shortcut'
+        ? match.shortcutDetails?.targetId || match.id
+        : match.id;
+
+    this.pathIds.set(normalizedKey, resolvedId);
+    return resolvedId;
+  }
+
 }
+
 
 function visibleDateRange() {
   const label = document.querySelector('#date-label')?.textContent?.trim() || '';

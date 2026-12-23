@@ -18,7 +18,7 @@
       body { font-family: Inter, sans-serif; }
       .text-emerald-700 { --tw-text-opacity: 1; color: rgb(4 120 87 / var(--tw-text-opacity, 1)); }
       .text-blue-700 { --tw-text-opacity: 1; color: rgb(29 78 216 / var(--tw-text-opacity, 1)); }
-      .bg-emerald-50 { --tw-bg-opacity: 1; background-color: rgb(236 253 245 / var(--tw-bg-opacity, 1)); }
+      .bg-emerald-50 { --tw-bg-opacity: 1; background-color: rgb(236 253 245 / var(--tw-text-opacity, 1)); }
       .tabular-nums { font-variant-numeric: tabular-nums; }
       ::-webkit-scrollbar { width: 6px; height: 6px; }
       ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
@@ -44,11 +44,12 @@
     <div id="app"></div>
     <script type="module" src="/src/main.js"></script>
     <script type="module" src="/src/storage/drivePeriodSync.js"></script>
-    <!-- Full-Size Image Preview Modal Overlay -->
+    <!-- Full-Size Image & Video Preview Modal Overlay -->
     <div id="image-popup-modal" class="fixed inset-0 z-[100] hidden flex items-center justify-center bg-black/80 backdrop-blur-sm transition-opacity duration-300 opacity-0">
       <div class="relative max-w-[90vw] max-h-[90vh]">
         <button id="close-popup" class="absolute -top-10 right-0 text-white hover:text-gray-300 text-sm font-semibold bg-white/10 px-3 py-1 rounded-full backdrop-blur-md">✕ Close</button>
         <img id="popup-image" src="" alt="Full Resolution Preview" class="max-w-[90vw] max-h-[90vh] object-contain rounded-lg shadow-2xl border border-white/10" />
+        <video id="popup-video" src="" controls playsinline class="hidden max-w-[90vw] max-h-[90vh] rounded-lg shadow-2xl border border-white/10 bg-black"></video>
       </div>
     </div>
   </body>
