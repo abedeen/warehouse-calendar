@@ -102,21 +102,48 @@ const driveControls = renderGoogleDriveControls(app, {
 }, driveConfig);
 
 async function openDetail(fileName) {
+
   state.selectedActivityId = fileName;
   const detailContent = $('#detail-content');
   $('#detail').classList.remove('translate-x-full');
   $('#detail-backdrop').classList.remove('hidden');
-  detailContent.innerHTML = '<p role="status" aria-live="polite" class="text-sm text-slate-500 p-4">Loading activity and photos…</p>';
+  const el = document.getElementById('image-list-html');
+
+if (el) {
+  el.innerHTML = `   
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" stroke="#e5e7eb" stroke-width="3"></circle>
+        <path d="M21 12a9 9 0 0 0-9-9" stroke="#2563eb" stroke-width="3" stroke-linecap="round">
+          <animateTransform
+            attributeName="transform"
+            type="rotate"
+            from="0 12 12"
+            to="360 12 12"
+            dur="0.8s"
+            repeatCount="indefinite"
+          />
+        </path>
+      </svg>
+      <span>Loading images...</span>
+    
+  `;
+ 
+} else {
+  console.warn('#image-list-html is not in the DOM yet');
+}
+
+
+  // detailContent.innerHTML = '<p role="status" aria-live="polite" class="text-sm text-slate-500 p-4">Loading activity and photos…</p>';
 
   try {
     let raw = store.readFile(fileName);
-    if (googleDrive.isSignedIn) {
-      const { folderId } = driveControls.readConfig();
-      if (folderId) {
-        const driveRaw = await googleDrive.fetchActivity(fileName, folderId);
-        if (driveRaw) raw = driveRaw;
-      }
-    }
+    // if (googleDrive.isSignedIn) {
+    //   const { folderId } = driveControls.readConfig();
+    //   if (folderId) {
+    //     const driveRaw = await googleDrive.fetchActivity(fileName, folderId);
+    //     if (driveRaw) raw = driveRaw;
+    //   }
+    // }
     if (!raw) throw new Error(`Activity data is not available for ${fileName}.`);
 
     const item = JSON.parse(raw);
@@ -153,7 +180,7 @@ async function openDetail(fileName) {
       </span>
       <div class="mt-3">
         <p class="text-sm font-semibold text-slate-700 mb-1">Activity Photos:</p>
-        <div class="flex flex-wrap bg-slate-50 p-2 rounded-xl border border-slate-100">${imgHTML}</div>
+        <div id="image-list-html" class="flex flex-wrap bg-slate-50 p-2 rounded-xl border border-slate-100">${imgHTML}</div>
       </div>
       <p class="text-sm text-slate-600 font-bold mt-1">${escapeHtml(item.title || item.message || 'Activity')}</p>
       <p class="text-sm text-slate-600">${escapeHtml(item.date || '')} · ${escapeHtml(item.startTime || '')}–${escapeHtml(item.endTime || '')}</p>

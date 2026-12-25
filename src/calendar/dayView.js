@@ -66,24 +66,24 @@ function showDetailLoadingState() {
 
   detail.classList.remove('translate-x-full');
   backdrop.classList.remove('hidden');
-  content.innerHTML = `
-    <div role="status" aria-live="polite" class="flex min-h-40 flex-col items-center justify-center gap-3 text-sm text-slate-600">
-      <span aria-hidden="true" class="h-8 w-8 animate-spin rounded-full border-4 border-slate-200 border-t-blue-600"></span>
-      <span>Loading activity and photos…</span>
-    </div>`;
+  // content.innerHTML = `
+  //   <div role="status" aria-live="polite" class="flex min-h-40 flex-col items-center justify-center gap-3 text-sm text-slate-600">
+  //     <span aria-hidden="true" class="h-8 w-8 animate-spin rounded-full border-4 border-slate-200 border-t-blue-600"></span>
+  //     <span>Loading activity and photos…</span>
+  //   </div>`;
 
-  // openDetail() writes its own loading placeholder before awaiting the photo
-  // requests. Restore the spinner after that synchronous update, but only if
-  // the detail content is still in its loading state.
-  setTimeout(() => {
-    if (content.textContent.includes('Loading data and images')) {
-      content.innerHTML = `
-        <div role="status" aria-live="polite" class="flex min-h-40 flex-col items-center justify-center gap-3 text-sm text-slate-600">
-          <span aria-hidden="true" class="h-8 w-8 animate-spin rounded-full border-4 border-slate-200 border-t-blue-600"></span>
-          <span>Loading activity and photos…</span>
-        </div>`;
-    }
-  }, 0);
+  // // openDetail() writes its own loading placeholder before awaiting the photo
+  // // requests. Restore the spinner after that synchronous update, but only if
+  // // the detail content is still in its loading state.
+  // setTimeout(() => {
+  //   if (content.textContent.includes('Loading data and images')) {
+  //     content.innerHTML = `
+  //       <div role="status" aria-live="polite" class="flex min-h-40 flex-col items-center justify-center gap-3 text-sm text-slate-600">
+  //         <span aria-hidden="true" class="h-8 w-8 animate-spin rounded-full border-4 border-slate-200 border-t-blue-600"></span>
+  //         <span>Loading activity and photos…</span>
+  //       </div>`;
+  //   }
+  // }, 0);
 }
 
 // Capture the click before the async detail handler begins its Drive requests.
