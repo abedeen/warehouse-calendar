@@ -30,10 +30,10 @@ function toast(message) {
 
 async function showImage(imagePath) {
   try {
-    const item2 = imagePath.replace('/uploads/', 'photos/');
-    const cleanPath = String(imagePath || '').replace(/^\/+/, '');
+    // const item2 = imagePath.replace('/uploads/', 'photos/');
+    // const cleanPath = String(imagePath || '').replace(/^\/+/, '');
 
-    return await googleDrive.fetchImageObjectURL(cleanPath);
+    return await googleDrive.fetchImageObjectURL(imagePath);
   } catch (err) {
     console.error('Failed to load path asset', err);
   }
@@ -122,21 +122,22 @@ async function openDetail(fileName) {
     const item = JSON.parse(raw);
     let imgHTML = '';
     if (Array.isArray(item.photos)) {
-  const photoPromises = item.photos.map(async photo => {
+  const photoPromises = item.uploaded_files.map(async photo => {
     try {
-      const rawPath = typeof photo === 'string' ? photo : photo?.imagePath || photo?.path || '';
-      const cleanPath = String(rawPath).replace(/^\/+/, '');
-      console.log('cleanPath:', cleanPath);
-      const imageUrl = await showImage(cleanPath);
+      //const rawPath = typeof photo === 'string' ? photo : photo?.imagePath || photo?.path || '';
+      //const cleanPath = String(rawPath).replace(/^\/+/, '');
+      console.log('photoId:', photo.id);
+      console.log('photoName:', photo.name);
+      const imageUrl = await showImage(photo.id);
       // console.log('imageUrl:', imageUrl);
       if (!imageUrl) return '';
 
-      const isVideo = /\.(mp4|webm|mov)(\?.*)?$/i.test(cleanPath);
-      if (isVideo) {
+      //const isVideo = /\.(mp4|webm|mov)(\?.*)?$/i.test(cleanPath);
+      //if (isVideo) {
         return `<video src="${imageUrl}#t=0.5" class="activity-photo-clickable w-24 h-24 object-cover rounded border m-1 cursor-zoom-in hover:scale-105 transition-transform bg-black" muted playsinline preload="auto" aria-label="Activity Video"></video>`;
-      }
+      //}
 
-      return `<img src="${imageUrl}" class="activity-photo-clickable w-24 h-24 object-cover rounded border m-1 cursor-zoom-in hover:scale-105 transition-transform" alt="Activity Photo">`;
+    //  return `<img src="${imageUrl}" class="activity-photo-clickable w-24 h-24 object-cover rounded border m-1 cursor-zoom-in hover:scale-105 transition-transform" alt="Activity Photo">`;
     } catch (err) {
       console.error(`Failed to load photo: ${photo}`, err);
       return '';

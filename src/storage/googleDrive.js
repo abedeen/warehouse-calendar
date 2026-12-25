@@ -351,8 +351,8 @@ export class GoogleDriveClient {
 
   
 
-  async fetchImageObjectURL(relativePath) {
-    const fileId = await this.getFileIdFromPath(relativePath);
+  async fetchImageObjectURL(fileId) {
+    // const fileId = await this.getFileIdFromPath(relativePath);
     const response = await this.request(`${DRIVE_API}/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`);
   //  console.log('Fetched image from Google Drive:', relativePath, '->', fileId, response);
     return URL.createObjectURL(await response.blob());
