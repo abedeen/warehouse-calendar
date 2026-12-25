@@ -1,8 +1,8 @@
 import { ACTIVITY_TYPES, DOCKS } from '../data/activityTypes.js';
 import { timeToMinutes } from '../data/dates.js';
 
-const DAY_START_HOUR = 6;
-const DAY_END_HOUR = 22;
+const DAY_START_HOUR = 0;
+const DAY_END_HOUR = 24;
 const HOUR_HEIGHT = 64;
 
 function escapeHtml(value = '') {
