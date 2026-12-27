@@ -5,6 +5,8 @@ export function renderShell(root) {
   window.lucide?.createIcons();
 }
 export function renderFilters(container, state, onToggle) {
-  container.innerHTML = Object.values(ACTIVITY_TYPES).map(type => `<label class="flex cursor-pointer items-center gap-2 rounded-lg p-2 text-sm hover:bg-slate-50"><input type="checkbox" data-type="${type.label}" ${state.selectedTypes.has(type.label) ? 'checked' : ''}><span class="h-2.5 w-2.5 rounded-full ${type.dot}"></span>${type.ui}</label>`).join('');
+  container.innerHTML = Object.values(ACTIVITY_TYPES)
+  .filter(type => String(type?.ui ?? '').trim() !== '')
+  .map(type => `<label class="flex cursor-pointer items-center gap-2 rounded-lg p-2 text-sm hover:bg-slate-50"><input type="checkbox" data-type="${type.label}" ${state.selectedTypes.has(type.label) ? 'checked' : ''}><span class="h-2.5 w-2.5 rounded-full ${type.dot}"></span>${type.ui}</label>`).join('');
   container.querySelectorAll('[data-type]').forEach(input => input.addEventListener('change', () => onToggle(input.dataset.type)));
 }
