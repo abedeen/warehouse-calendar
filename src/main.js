@@ -62,7 +62,7 @@ function render() {
   $('#outbound-count').textContent = outbound.length;
   $('#outbound-pieces').textContent = `${outbound.reduce((sum, item) => sum + item.pallets, 0)} PC's`;
   $('#activity-count').textContent = `Showing ${activities.length} ${activities.length === 1 ? 'activity' : 'activities'}`;
-  $('#view-title').textContent = { day: 'Day dock timeline', week: 'Weekly schedule', month: 'Monthly activity overview' }[state.view];
+  $('#view-title').textContent = { day: 'Day Gate timeline', week: 'Weekly schedule', month: 'Monthly activity overview' }[state.view];
   renderCalendar(calendar, activities, state, {
     open: openDetail,
     openDay: async iso => {
@@ -176,7 +176,7 @@ if (el) {
 
     detailContent.innerHTML = `
       <span class="inline-block rounded border px-2 py-1 text-xs ${ACTIVITY_TYPES[item.type]?.badge || ''}">
-        ${escapeHtml(item.type || 'Inward')}
+        ${ACTIVITY_TYPES[item.type].ui}
       </span>
       <div class="mt-3">
         <p class="text-sm font-semibold text-slate-700 mb-1">Activity Photos:</p>
@@ -184,9 +184,10 @@ if (el) {
       </div>
       <p class="text-sm text-slate-600 font-bold mt-1">${escapeHtml(item.title || item.message || 'Activity')}</p>
       <p class="text-sm text-slate-600">${escapeHtml(item.date || '')} · ${escapeHtml(item.startTime || '')}–${escapeHtml(item.endTime || '')}</p>
-      <p class="text-sm"><b>Dock1:</b> ${escapeHtml(item.dock || 'Dock')}</p>
-      <p class="text-sm"><b>Vehicle / crew:</b> ${escapeHtml(item.carrier || item.sender || 'Warehouse Team')}</p>
-      <p class="text-sm"><b>Stone count:</b> ${Number(item.pallets ?? item.stoneCount) || 0} PC's</p>
+      <p class="text-sm"><b>Location:</b> Gate Camera</p>
+      <p class="text-sm"><b>Clip Recorder BY:</b> ${escapeHtml(item.carrier || item.sender || 'Warehouse Team')}</p>
+      <p class="text-sm"><b>Manual Stone count:</b> ${Number(item.pallets ?? item.stoneCount) || 0} PC's</p>
+      <p class="text-sm"><b>AI Stone count:</b> ${Number(item.pallets ?? item.stoneCount) || 0} PC's</p>
     `;
   } catch (error) {
     console.error(`Could not load activity details for ${fileName}`, error);

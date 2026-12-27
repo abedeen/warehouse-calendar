@@ -8,7 +8,7 @@ const MIN_CARD_HEIGHT = 44;
 const MAX_CARD_HEIGHT = 240;
 
 function calculate_movement(event) {
-  return Array.isArray(event?.photos) ? event.photos.length : 0;
+  return Array.isArray(event?.uploaded_files) ? event.uploaded_files.length : 0;
 }
 
 function escapeHtml(value = '') {
@@ -84,12 +84,16 @@ function applyCardHeightCss(endDate, startMinutes, baseDate = endDate, element =
     element.style.height = `${heightPx}px`;
   }
 
+  // Match the overlap box to the rendered pixel height (44px + 4px gap = 45 min at 64px/hr)
+  const visualSpanMinutes = ((heightPx + 4) / HOUR_HEIGHT) * 60;
+
   return {
-    endMinutes: Math.max(startMinutes + 15, clampedEndMinutes),
+    endMinutes: Math.max(clampedEndMinutes, startMinutes + visualSpanMinutes),
     heightPx,
     css: `height:${heightPx}px;`,
   };
 }
+
 
 /**
  * Return a readable breakdown of the calculation behind the returned Date.
@@ -126,7 +130,8 @@ function layoutOverlappingEvents(events) {
     const start = Math.max(startOfDay, Math.min(endOfDay, rawStart));
     const endDate = getDynamicEndDate(event, start);
     const { endMinutes, heightPx, css } = applyCardHeightCss(endDate, start, endDate);
-    const end = Math.min(endOfDay, Math.max(start + 15, endMinutes));
+    const end = Math.min(endOfDay, endMinutes);
+
     const calculation = describeDateCalculation(event, start, endDate, endDate);
     return { event, start, end, endDate, heightPx, css, calculation };
   }).filter(item => item.start < endOfDay && item.end > startOfDay)
@@ -205,7 +210,7 @@ export function renderDayView(container, events, state, actions) {
         style="top:${top}px;${css}left:${left};width:${width};"
         class="absolute z-[1] overflow-hidden rounded-xl border border-l-4 ${style.border} ${style.card} p-2 text-left shadow-sm hover:z-10 hover:shadow-md focus:z-10 focus:outline-none focus:ring-2 focus:ring-blue-500">
         <div class="flex items-center justify-between gap-1"><span class="truncate font-mono text-[10px] font-semibold ${style.text}">${escapeHtml(style.ui || 'Activity')}</span>${laneLabel}</div>
-        <div class="mt-1 truncate text-[11px]">${calculate_movement(event) || 0} PC's</div>
+        <div class="mt-1 truncate text-[11px]">${calculate_movement(event) || 0} Activity</div>
       </button>`;
     }).join('');
 
