@@ -4,11 +4,113 @@ import { timeToMinutes } from '../data/dates.js';
 const DAY_START_HOUR = 0;
 const DAY_END_HOUR = 24;
 const HOUR_HEIGHT = 64;
+const MIN_CARD_HEIGHT = 44;
+const MAX_CARD_HEIGHT = 240;
+
+function calculate_movement(event) {
+  return Array.isArray(event?.photos) ? event.photos.length : 0;
+}
 
 function escapeHtml(value = '') {
   return String(value).replace(/[&<>"']/g, char => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   }[char]));
+}
+
+function getDayAnchor(baseDate = new Date()) {
+  return new Date(
+    baseDate.getFullYear(),
+    baseDate.getMonth(),
+    baseDate.getDate(),
+    0, 0, 0, 0
+  );
+}
+
+/**
+ * Extract endMillisecond from strings formatted like
+ * "/photos/1798299551068_1798299558068.mp4" (startMillisecond_endMillisecond).
+ */
+function extractEndMillisecond(photoPath) {
+  if (typeof photoPath !== 'string') return null;
+
+  const fileName = photoPath.split('/').pop()?.replace(/\.[^.]+$/, '') || '';
+  const match = fileName.match(/^\d+_(\d+)$/);
+  if (!match) return null;
+
+  const endMs = Number(match[1]);
+  return Number.isFinite(endMs) ? endMs : null;
+}
+
+/**
+ * Find the maximum endMillisecond across event.photos and return it as a Date.
+ * Falls back to a minimum card-height span when no valid entry exists.
+ */
+function getDynamicEndDate(event, startMinutes, baseDate = new Date()) {
+  const photos = Array.isArray(event?.photos) ? event.photos : [];
+  let maxEndMs = -Infinity;
+
+  for (const item of photos) {
+    const endMs = extractEndMillisecond(item);
+    if (endMs !== null && endMs > maxEndMs) {
+      maxEndMs = endMs;
+    }
+  }
+
+  if (Number.isFinite(maxEndMs)) {
+    return new Date(maxEndMs);
+  }
+
+  const dayStart = getDayAnchor(baseDate);
+  const minMinutes = Math.ceil((MIN_CARD_HEIGHT / HOUR_HEIGHT) * 60);
+  const fallbackMinutes = Math.min(DAY_END_HOUR * 60, startMinutes + minMinutes);
+  return new Date(dayStart.getTime() + fallbackMinutes * 60 * 1000);
+}
+
+/**
+ * Convert a returned Date into minutes on the day timeline and compute
+ * (and optionally apply) the CSS height declaration.
+ */
+function applyCardHeightCss(endDate, startMinutes, baseDate = endDate, element = null) {
+  const dayStart = getDayAnchor(baseDate);
+  const rawEndMinutes = (endDate.getTime() - dayStart.getTime()) / 60000;
+  const clampedEndMinutes = Math.max(
+    DAY_START_HOUR * 60,
+    Math.min(DAY_END_HOUR * 60, rawEndMinutes)
+  );
+  const rawHeight = ((clampedEndMinutes - startMinutes) / 60) * HOUR_HEIGHT - 4;
+  const heightPx = Math.round(Math.min(MAX_CARD_HEIGHT, Math.max(MIN_CARD_HEIGHT, rawHeight)));
+
+  if (element) {
+    element.style.height = `${heightPx}px`;
+  }
+
+  return {
+    endMinutes: Math.max(startMinutes + 15, clampedEndMinutes),
+    heightPx,
+    css: `height:${heightPx}px;`,
+  };
+}
+
+/**
+ * Return a readable breakdown of the calculation behind the returned Date.
+ */
+function describeDateCalculation(event, startMinutes, endDate, baseDate = endDate) {
+  const dayStart = getDayAnchor(baseDate);
+  const startDate = new Date(dayStart.getTime() + startMinutes * 60 * 1000);
+  const endValues = (Array.isArray(event?.photos) ? event.photos : [])
+    .map(extractEndMillisecond)
+    .filter(value => value !== null);
+  const addedMinutes = Math.round((endDate.getTime() - startDate.getTime()) / 60000);
+
+  return {
+    dayStart: dayStart.toISOString(),
+    startDate: startDate.toISOString(),
+    extractedEndMs: endValues,
+    maxEndMs: endValues.length ? Math.max(...endValues) : null,
+    addedMinutes,
+    formula: `${startDate.toTimeString().slice(0, 5)} + ${addedMinutes} min = ${endDate.toTimeString().slice(0, 5)}`,
+    endDate: endDate.toISOString(),
+  };
 }
 
 /**
@@ -21,10 +123,12 @@ function layoutOverlappingEvents(events) {
   const endOfDay = DAY_END_HOUR * 60;
   const items = events.map(event => {
     const rawStart = timeToMinutes(event.startTime || '09:00');
-    const rawEnd = timeToMinutes(event.endTime || '11:00');
     const start = Math.max(startOfDay, Math.min(endOfDay, rawStart));
-    const end = Math.max(start + 15, Math.min(endOfDay, rawEnd));
-    return { event, start, end };
+    const endDate = getDynamicEndDate(event, start);
+    const { endMinutes, heightPx, css } = applyCardHeightCss(endDate, start, endDate);
+    const end = Math.min(endOfDay, Math.max(start + 15, endMinutes));
+    const calculation = describeDateCalculation(event, start, endDate, endDate);
+    return { event, start, end, endDate, heightPx, css, calculation };
   }).filter(item => item.start < endOfDay && item.end > startOfDay)
     .sort((a, b) => a.start - b.start || a.end - b.end);
 
@@ -66,24 +170,6 @@ function showDetailLoadingState() {
 
   detail.classList.remove('translate-x-full');
   backdrop.classList.remove('hidden');
-  // content.innerHTML = `
-  //   <div role="status" aria-live="polite" class="flex min-h-40 flex-col items-center justify-center gap-3 text-sm text-slate-600">
-  //     <span aria-hidden="true" class="h-8 w-8 animate-spin rounded-full border-4 border-slate-200 border-t-blue-600"></span>
-  //     <span>Loading activity and photos…</span>
-  //   </div>`;
-
-  // // openDetail() writes its own loading placeholder before awaiting the photo
-  // // requests. Restore the spinner after that synchronous update, but only if
-  // // the detail content is still in its loading state.
-  // setTimeout(() => {
-  //   if (content.textContent.includes('Loading data and images')) {
-  //     content.innerHTML = `
-  //       <div role="status" aria-live="polite" class="flex min-h-40 flex-col items-center justify-center gap-3 text-sm text-slate-600">
-  //         <span aria-hidden="true" class="h-8 w-8 animate-spin rounded-full border-4 border-slate-200 border-t-blue-600"></span>
-  //         <span>Loading activity and photos…</span>
-  //       </div>`;
-  //   }
-  // }, 0);
 }
 
 // Capture the click before the async detail handler begins its Drive requests.
@@ -105,20 +191,21 @@ export function renderDayView(container, events, state, actions) {
 
   const dockColumns = docks.map(dock => {
     const dockEvents = events.filter(event => (String(event.dock || 'Dock').trim() || 'Dock') === dock);
-    const cards = layoutOverlappingEvents(dockEvents).map(({ event, start, end, lane, laneCount }) => {
+    const cards = layoutOverlappingEvents(dockEvents).map(({ event, start, css, lane, laneCount, calculation }) => {
       const style = ACTIVITY_TYPES[event.type] || ACTIVITY_TYPES.Inward;
       const top = ((start - DAY_START_HOUR * 60) / 60) * HOUR_HEIGHT + 2;
-      const height = Math.max(44, ((end - start) / 60) * HOUR_HEIGHT - 4);
       const width = `calc(100% / ${laneCount} - 12px)`;
       const left = `calc(${lane * 100 / laneCount}% + 6px)`;
-      const laneLabel = laneCount > 1 ? `<span class="ml-1 rounded bg-white/70 px-1 font-mono text-[9px]">${lane + 1}/${laneCount}</span>` : '';
+      const laneLabel = laneCount > 1
+        ? `<span class="ml-1 rounded bg-white/70 px-1 font-mono text-[9px]">${lane + 1}/${laneCount}</span>`
+        : '';
 
       return `<button type="button" data-open="${escapeHtml(event.fileName)}"
-        title="${escapeHtml(event.type || 'Activity')}"
-        style="top:${top}px;height:${height}px;left:${left};width:${width};"
+        title="${escapeHtml(`${event.type || 'Activity'} (${calculation.formula})`)}"
+        style="top:${top}px;${css}left:${left};width:${width};"
         class="absolute z-[1] overflow-hidden rounded-xl border border-l-4 ${style.border} ${style.card} p-2 text-left shadow-sm hover:z-10 hover:shadow-md focus:z-10 focus:outline-none focus:ring-2 focus:ring-blue-500">
-        <div class="flex items-center justify-between gap-1"><span class="truncate font-mono text-[10px] font-semibold ${style.text}">${escapeHtml(event.type || 'Activity')}</span>${laneLabel}</div>
-        <div class="mt-1 truncate text-[11px]">${Number(event.pallets) || 0} PC's</div>
+        <div class="flex items-center justify-between gap-1"><span class="truncate font-mono text-[10px] font-semibold ${style.text}">${escapeHtml(style.ui || 'Activity')}</span>${laneLabel}</div>
+        <div class="mt-1 truncate text-[11px]">${calculate_movement(event) || 0} PC's</div>
       </button>`;
     }).join('');
 
