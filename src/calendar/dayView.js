@@ -67,15 +67,54 @@ function getDynamicEndDate(event, startMinutes, baseDate = new Date()) {
 }
 
 /**
+ * Trim empty hours before the first activity and after the last activity.
+ * Falls back to DAY_START_HOUR..DAY_END_HOUR when there are no events.
+ */
+function getVisibleHourRange(events) {
+  if (!Array.isArray(events) || !events.length) {
+    return { startHour: DAY_START_HOUR, endHour: DAY_END_HOUR };
+  }
+
+  const startOfDay = DAY_START_HOUR * 60;
+  const endOfDay = DAY_END_HOUR * 60;
+  const visualMinSpan = ((MIN_CARD_HEIGHT + 4) / HOUR_HEIGHT) * 60;
+  let minMinutes = Infinity;
+  let maxMinutes = -Infinity;
+
+  for (const event of events) {
+    const start = Math.max(startOfDay, Math.min(endOfDay, timeToMinutes(event.startTime || '09:00')));
+    const endDate = getDynamicEndDate(event, start);
+    const dayStart = getDayAnchor(endDate);
+    const rawEnd = (endDate.getTime() - dayStart.getTime()) / 60000;
+    const end = Math.min(endOfDay, Math.max(rawEnd, start + visualMinSpan));
+
+    if (start < minMinutes) minMinutes = start;
+    if (end > maxMinutes) maxMinutes = end;
+  }
+
+  const startHour = Math.max(DAY_START_HOUR, Math.floor(minMinutes / 60));
+  const endHour = Math.min(DAY_END_HOUR, Math.max(startHour + 1, Math.ceil(maxMinutes / 60) + 1));
+
+  return { startHour, endHour };
+}
+
+/**
  * Convert a returned Date into minutes on the day timeline and compute
  * (and optionally apply) the CSS height declaration.
  */
-function applyCardHeightCss(endDate, startMinutes, baseDate = endDate, element = null) {
+function applyCardHeightCss(
+  endDate,
+  startMinutes,
+  baseDate = endDate,
+  element = null,
+  startHour = DAY_START_HOUR,
+  endHour = DAY_END_HOUR
+) {
   const dayStart = getDayAnchor(baseDate);
   const rawEndMinutes = (endDate.getTime() - dayStart.getTime()) / 60000;
   const clampedEndMinutes = Math.max(
-    DAY_START_HOUR * 60,
-    Math.min(DAY_END_HOUR * 60, rawEndMinutes)
+    startHour * 60,
+    Math.min(endHour * 60, rawEndMinutes)
   );
   const rawHeight = ((clampedEndMinutes - startMinutes) / 60) * HOUR_HEIGHT - 4;
   const heightPx = Math.round(Math.min(MAX_CARD_HEIGHT, Math.max(MIN_CARD_HEIGHT, rawHeight)));
@@ -93,7 +132,6 @@ function applyCardHeightCss(endDate, startMinutes, baseDate = endDate, element =
     css: `height:${heightPx}px;`,
   };
 }
-
 
 /**
  * Return a readable breakdown of the calculation behind the returned Date.
@@ -122,14 +160,21 @@ function describeDateCalculation(event, startMinutes, endDate, baseDate = endDat
  * of overlapping time intervals gets its own lane count, so non-overlapping
  * appointments still use the full dock width.
  */
-function layoutOverlappingEvents(events) {
-  const startOfDay = DAY_START_HOUR * 60;
-  const endOfDay = DAY_END_HOUR * 60;
+function layoutOverlappingEvents(events, startHour = DAY_START_HOUR, endHour = DAY_END_HOUR) {
+  const startOfDay = startHour * 60;
+  const endOfDay = endHour * 60;
   const items = events.map(event => {
     const rawStart = timeToMinutes(event.startTime || '09:00');
     const start = Math.max(startOfDay, Math.min(endOfDay, rawStart));
     const endDate = getDynamicEndDate(event, start);
-    const { endMinutes, heightPx, css } = applyCardHeightCss(endDate, start, endDate);
+    const { endMinutes, heightPx, css } = applyCardHeightCss(
+      endDate,
+      start,
+      endDate,
+      null,
+      startHour,
+      endHour
+    );
     const end = Math.min(endOfDay, endMinutes);
 
     const calculation = describeDateCalculation(event, start, endDate, endDate);
@@ -183,8 +228,9 @@ document.addEventListener('click', event => {
 }, true);
 
 export function renderDayView(container, events, state, actions) {
-  const hours = Array.from({ length: DAY_END_HOUR - DAY_START_HOUR }, (_, index) => {
-    const label = `${String(index + DAY_START_HOUR).padStart(2, '0')}:00`;
+  const { startHour, endHour } = getVisibleHourRange(events);
+  const hours = Array.from({ length: endHour - startHour }, (_, index) => {
+    const label = `${String(index + startHour).padStart(2, '0')}:00`;
     return `<div class="h-16 border-b border-slate-200 pr-3 text-right"><span class="relative -top-2 font-mono text-[11px] text-slate-400">${label}</span></div>`;
   }).join('');
 
@@ -196,25 +242,26 @@ export function renderDayView(container, events, state, actions) {
 
   const dockColumns = docks.map(dock => {
     const dockEvents = events.filter(event => (String(event.dock || 'Dock').trim() || 'Dock') === dock);
-    const cards = layoutOverlappingEvents(dockEvents).map(({ event, start, css, lane, laneCount, calculation }) => {
-      const style = ACTIVITY_TYPES[event.type] || ACTIVITY_TYPES.Inward;
-      const top = ((start - DAY_START_HOUR * 60) / 60) * HOUR_HEIGHT + 2;
-      const width = `calc(100% / ${laneCount} - 12px)`;
-      const left = `calc(${lane * 100 / laneCount}% + 6px)`;
-      const laneLabel = laneCount > 1
-        ? `<span class="ml-1 rounded bg-white/70 px-1 font-mono text-[9px]">${lane + 1}/${laneCount}</span>`
-        : '';
+    const cards = layoutOverlappingEvents(dockEvents, startHour, endHour).map(
+      ({ event, start, css, lane, laneCount, calculation }) => {
+        const style = ACTIVITY_TYPES[event.type] || ACTIVITY_TYPES.Inward;
+        const top = ((start - startHour * 60) / 60) * HOUR_HEIGHT + 2;
+        const width = `calc(100% / ${laneCount} - 12px)`;
+        const left = `calc(${lane * 100 / laneCount}% + 6px)`;
+        const laneLabel = laneCount > 1
+          ? `<span class="ml-1 rounded bg-white/70 px-1 font-mono text-[9px]">${lane + 1}/${laneCount}</span>`
+          : '';
 
-      return `<button type="button" data-open="${escapeHtml(event.fileName)}"
-        title="${escapeHtml(`${event.type || 'Activity'} (${calculation.formula})`)}"
-        style="top:${top}px;${css}left:${left};width:${width};"
-        class="absolute z-[1] overflow-hidden rounded-xl border border-l-4 ${style.border} ${style.card} p-2 text-left shadow-sm hover:z-10 hover:shadow-md focus:z-10 focus:outline-none focus:ring-2 focus:ring-blue-500">
-        <div class="flex items-center justify-between gap-1"><span class="truncate font-mono text-[10px] font-semibold ${style.text}">${escapeHtml(style.ui || 'Activity')}</span>${laneLabel}</div>
-        <div class="mt-1 truncate text-[11px]">${calculate_movement(event) || 0} Activity</div>
-      </button>`;
-    }).join('');
-
-    return `<section class="relative min-w-[210px] flex-1 border-r border-slate-200 last:border-0 timeline-grid-lines" style="height:${(DAY_END_HOUR - DAY_START_HOUR) * HOUR_HEIGHT}px">
+        return `<button type="button" data-open="${escapeHtml(event.fileName)}"
+          title="${escapeHtml(`${event.type || 'Activity'} (${calculation.formula})`)}"
+          style="top:${top}px;${css}left:${left};width:${width};"
+          class="absolute z-[1] overflow-hidden rounded-xl border border-l-4 ${style.border} ${style.card} p-2 text-left shadow-sm hover:z-10 hover:shadow-md focus:z-10 focus:outline-none focus:ring-2 focus:ring-blue-500">
+          <div class="flex items-center justify-between gap-1"><span class="truncate font-mono text-[10px] font-semibold ${style.text}">${escapeHtml(style.ui || 'Activity')}</span>${laneLabel}</div>
+          <div class="mt-1 truncate text-[11px]">${calculate_movement(event) || 0} Activity</div>
+        </button>`;
+      }
+    ).join('');
+    return `<section class="relative min-w-[210px] flex-1 border-r border-slate-200 last:border-0 timeline-grid-lines" style="height:${(endHour - startHour) * HOUR_HEIGHT}px">
       ${cards || '<p class="p-3 text-xs text-slate-400">No activities</p>'}
     </section>`;
   }).join('');
